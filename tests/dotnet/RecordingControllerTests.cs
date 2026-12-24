@@ -5,14 +5,14 @@ using Xunit;
 
 public class RecordingControllerTests
 {
-    private sealed class FakeRecorder(Exception? startError = null) : IRecorder
+    private sealed class FakeRecorder(Exception? startError = null, string mic = "mic.wav", string system = "system.wav") : IRecorder
     {
         public event Action<Exception>? Interrupted;
         public void Break(Exception error) => Interrupted?.Invoke(error);
         public bool Disposed { get; private set; }
         public Task StartAsync() => startError == null ? Task.CompletedTask : Task.FromException(startError);
         public Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync() =>
-            Task.FromResult<(string?, string?, int)>(("mic.wav", "system.wav", 60));
+            Task.FromResult<(string?, string?, int)>((mic, system, 60));
         public void Dispose() => Disposed = true;
     }
 
@@ -83,6 +83,24 @@ public class RecordingControllerTests
         Assert.False(recording.IsRecording);
         Assert.Equal(RecordingStatus.Ready, recording.Status);
         Assert.Null(await recording.StopAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Recording_is_deleted_only_after_its_transcript_is_saved(bool saved)
+    {
+        string mic = Path.GetTempFileName(), system = Path.GetTempFileName();
+        var recording = new RecordingController(
+            () => new FakeRecorder(mic: mic, system: system),
+            _ => saved ? Task.FromResult("session") : Task.FromException<string>(new IOException("disk full")));
+        await recording.StartAsync(Anna);
+
+        await Record.ExceptionAsync(recording.StopAsync);
+
+        Assert.Equal((!saved, !saved), (File.Exists(mic), File.Exists(system)));
+        File.Delete(mic);
+        File.Delete(system);
     }
 
     [Fact]

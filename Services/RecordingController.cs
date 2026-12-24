@@ -1,3 +1,4 @@
+using System.IO;
 using AudioRecorderTrayApp.Models;
 
 namespace AudioRecorderTrayApp.Services
@@ -91,6 +92,9 @@ namespace AudioRecorderTrayApp.Services
             try
             {
                 var sessionId = await process(audio);
+                // The transcript is saved. After a failure the recording stays, so the session is not lost.
+                Delete(audio.MicPath);
+                Delete(audio.SystemPath);
                 Show(RecordingStatus.WaitingForAnalysis);
                 return sessionId;
             }
@@ -98,6 +102,18 @@ namespace AudioRecorderTrayApp.Services
             {
                 Show(RecordingStatus.Ready);
                 throw;
+            }
+        }
+
+        private static void Delete(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Error($"The recording {path} was not deleted: {ex.Message}");
             }
         }
 

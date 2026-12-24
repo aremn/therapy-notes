@@ -33,22 +33,10 @@ namespace AudioRecorderTrayApp.Windows.Dialogs
 
         private void DescriptionTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            try
-            {
-                var tb = (System.Windows.Controls.TextBox)sender;
-                if (DescriptionCharacterCount != null)
-                {
-                    DescriptionCharacterCount.Text = $"{tb.Text.Length}/300";
-                }
-
-                if (tb.CaretIndex == tb.Text.Length)
-                {
-                    tb.ScrollToEnd();
-                }
-            }
-            catch
-            {
-            }
+            var box = (System.Windows.Controls.TextBox)sender;
+            DescriptionCharacterCount.Text = $"{box.Text.Length}/300";
+            if (box.CaretIndex == box.Text.Length)
+                box.ScrollToEnd();
         }
 
         private void Add_Click(object sender, RoutedEventArgs e)
@@ -78,15 +66,7 @@ namespace AudioRecorderTrayApp.Windows.Dialogs
         private void TitleBar_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
-            {
-                try
-                {
-                    DragMove();
-                }
-                catch
-                {
-                }
-            }
+                DragMove();
         }
     }
 }

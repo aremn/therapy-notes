@@ -2,12 +2,14 @@ using System.Windows.Controls;
 using System.Windows;
 using NAudio.CoreAudioApi;
 using Microsoft.Win32;
-using System.Reflection;
 
 namespace AudioRecorderTrayApp
 {
     public partial class GeneralSettingsView : System.Windows.Controls.UserControl
     {
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunName = "AudioRecorderTrayApp";
+
         private readonly Dictionary<string, string> _microphoneDevices = new Dictionary<string, string>();
         public GeneralSettingsView()
         {
@@ -15,21 +17,8 @@ namespace AudioRecorderTrayApp
             LoadMicrophones();
             LoadAndSetCurrentTheme();
             LoadAndSetVolumes();
-            try
-            {
-                StartupToggleButton.IsChecked = IsStartupEnabled();
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                AutoRecordToggle.IsChecked = AppSettings.Current.AutoRecordOnCall;
-            }
-            catch
-            {
-            }
+            StartupToggleButton.IsChecked = IsStartupEnabled();
+            AutoRecordToggle.IsChecked = AppSettings.Current.AutoRecordOnCall;
         }
 
         private void LoadAndSetCurrentTheme()
@@ -137,11 +126,12 @@ namespace AudioRecorderTrayApp
         {
             try
             {
-                bool enable = StartupToggleButton.IsChecked == true;
-                SetStartup(enable);
+                SetStartup(StartupToggleButton.IsChecked == true);
             }
-            catch
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
             {
+                Services.Logger.Error($"Start with Windows was not changed: {ex.Message}");
+                new NotificationWindow("Не удалось изменить автозапуск: Windows запретила доступ к реестру.").Show();
             }
         }
 
@@ -149,62 +139,22 @@ namespace AudioRecorderTrayApp
         {
             AppSettings.Current.AutoRecordOnCall = AutoRecordToggle.IsChecked == true;
             AppSettings.Save();
-            try
-            {
-                var main = System.Windows.Application.Current?.Windows?.OfType<MainWindow>().FirstOrDefault();
-                main?.ApplyAutoRecordSetting();
-            }
-            catch
-            {
-            }
+            System.Windows.Application.Current.Windows.OfType<MainWindow>().FirstOrDefault()?.ApplyAutoRecordSetting();
         }
 
         private static bool IsStartupEnabled()
         {
-            const string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-            var appName = GetAppRunName();
-            using var key = Registry.CurrentUser.OpenSubKey(runKey, writable: false);
-            var val = key?.GetValue(appName) as string;
-            return !string.IsNullOrEmpty(val);
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunName) is string { Length: > 0 };
         }
 
         private static void SetStartup(bool enable)
         {
-            const string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-            var appName = GetAppRunName();
-            using var key = Registry.CurrentUser.OpenSubKey(runKey, writable: true) ?? Registry.CurrentUser.CreateSubKey(runKey, writable: true);
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey, writable: true);
             if (enable)
-            {
-                var exePath = GetExePath();
-                key.SetValue(appName, '"' + exePath + '"');
-            }
+                key.SetValue(RunName, $"\"{Environment.ProcessPath}\"");
             else
-            {
-                try
-                {
-                    key.DeleteValue(appName, throwOnMissingValue: false);
-                }
-                catch
-                {
-                }
-            }
-        }
-
-        private static string GetExePath()
-        {
-            try
-            {
-                return System.Diagnostics.Process.GetCurrentProcess().MainModule!.FileName!;
-            }
-            catch
-            {
-                return Assembly.GetEntryAssembly()!.Location;
-            }
-        }
-
-        private static string GetAppRunName()
-        {
-            return "AudioRecorderTrayApp";
+                key.DeleteValue(RunName, throwOnMissingValue: false);
         }
     }
 }

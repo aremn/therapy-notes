@@ -201,16 +201,8 @@ namespace AudioRecorderTrayApp
             if (sender is System.Windows.Controls.TextBox textBox)
             {
                 DescriptionCharacterCount.Text = $"{textBox.Text.Length}/300";
-                try
-                {
-                    if (textBox.CaretIndex == textBox.Text.Length)
-                    {
-                        textBox.ScrollToEnd();
-                    }
-                }
-                catch
-                {
-                }
+                if (textBox.CaretIndex == textBox.Text.Length)
+                    textBox.ScrollToEnd();
             }
         }
     }

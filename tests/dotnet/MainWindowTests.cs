@@ -27,6 +27,7 @@ public class MainWindowTests
         window.ShowInMainArea(view);
         EnterSendsAQuestion((SessionChatView)view.FindName("Chat"));
         Assert.Equal(Visibility.Visible, ((FrameworkElement)view.FindName("DetailsPanel")).Visibility);
+        AdminWindowAsksForAFile(new AdminWindow());
         if (Environment.GetEnvironmentVariable("SCREENSHOT") is { } path)
         {
             var content = (FrameworkElement)window.Content;
@@ -40,6 +41,12 @@ public class MainWindowTests
     [InlineData(3725, "1:02:05")]
     public void Time_continues_after_an_hour(double seconds, string expected) =>
         Assert.Equal(expected, TranscriptLines.FormatTime(seconds));
+
+    private static void AdminWindowAsksForAFile(AdminWindow window)
+    {
+        ((Button)window.FindName("TranscribeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Выберите существующий файл", ((TextBlock)window.FindName("StatusText")).Text);
+    }
 
     private static void EnterSendsAQuestion(SessionChatView chat)
     {

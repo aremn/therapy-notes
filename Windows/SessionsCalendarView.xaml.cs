@@ -233,21 +233,5 @@ namespace AudioRecorderTrayApp
                 }
             }
         }
-
-        
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            var main = Window.GetWindow(this) as MainWindow;
-            if (main != null)
-            {
-                try
-                {
-                    if (main.FindName("ContentView") is Grid contentView) contentView.Visibility = Visibility.Collapsed;
-                    if (main.FindName("MainContentControl") is ContentControl cc) cc.Content = null;
-                    if (main.FindName("PlaceholderView") is Grid placeholderView) placeholderView.Visibility = Visibility.Visible;
-                }
-                catch { }
-            }
-        }
     }
 }

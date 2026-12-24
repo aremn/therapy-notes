@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,23 +31,7 @@ namespace AudioRecorderTrayApp.Services
                 if (s.End > lastEnd)
                     lastEnd = s.End;
             var duration = audio.DurationSeconds > 0 ? audio.DurationSeconds : (int)Math.Round(lastEnd);
-            var output = SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
-            // The transcript is saved. After an earlier failure the recording stays, so the session is not lost.
-            DeleteRecording(audio.MicPath);
-            DeleteRecording(audio.SystemPath);
-            return output;
-        }
-
-        private static void DeleteRecording(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Error($"The recording {path} was not deleted: {ex.Message}");
-            }
+            return SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)

@@ -37,7 +37,7 @@
           </StackPanel>
           <Button x:Name="TranscribeButton" Content="Транскрибировать" Click="Transcribe_Click" Margin="0,12,0,0"/>
           <Button x:Name="UploadTranscript" Content="Анализировать готовый транскрипт" Click="UploadTranscript_Click" Margin="0,12,0,0"/>
-          <ProgressBar x:Name="ProgressBar" Height="6" Margin="0,8,0,0" Minimum="0" Maximum="100" Visibility="Collapsed"/>
+          <ProgressBar x:Name="ProgressBar" Height="6" Margin="0,8,0,0" IsIndeterminate="True" Visibility="Collapsed"/>
           <TextBlock x:Name="StatusText" Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0" TextWrapping="Wrap"/>
 
           <Separator Margin="0,16,0,16"/>

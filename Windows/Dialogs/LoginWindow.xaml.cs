@@ -41,14 +41,7 @@ namespace AudioRecorderTrayApp
             catch (Exception ex)
             {
                 Debug.WriteLine($"!!! КРИТИЧЕСКАЯ ОШИБКА ПОЙМАНА В ActionButton_Click: {ex.ToString()}");
-                try
-                {
-                    ErrorTextBlock.Text = FormatErrorMessage(ex.Message);
-                }
-                catch (Exception formatEx)
-                {
-                    ErrorTextBlock.Text = $"Внутренняя ошибка обработчика: {formatEx.Message}";
-                }
+                ErrorTextBlock.Text = FormatErrorMessage(ex.Message);
             }
             finally
             {
