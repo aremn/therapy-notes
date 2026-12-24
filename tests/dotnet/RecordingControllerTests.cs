@@ -53,7 +53,7 @@ public sealed class RecordingControllerTests : IDisposable
         await recording.StartAsync(Oleg);
 
         Assert.Equal("session", await recording.StopAsync());
-        Assert.Equal(new RecordedAudio("mic.wav", "system.wav", 60, Anna, processed!.StartedAtUtc), processed);
+        Assert.Equal(new RecordedAudio("mic.wav", "system.wav", 60, Anna, processed!.StartedAtUtc) { SessionId = processed.SessionId }, processed);
         Assert.Equal(RecordingStatus.WaitingForAnalysis, recording.Status);
     }
 
@@ -155,6 +155,29 @@ public sealed class RecordingControllerTests : IDisposable
         var audio = Assert.Single(processed);
         Assert.Equal(("anna", mic, system, 0), (audio.Client!.Id, audio.MicPath, audio.SystemPath, audio.DurationSeconds));
         Assert.False(File.Exists(mic) || File.Exists(system));
+    }
+
+    [Fact]
+    public async Task Session_saved_just_before_a_crash_is_not_saved_twice()
+    {
+        var mic = NewTrack();
+        var tries = new List<Guid>();
+        RecordingController Program() => new(() => new FakeRecorder(mic: mic, system: NewTrack()), audio =>
+        {
+            tries.Add(audio.SessionId);
+            return Task.FromException<string>(new IOException("the program ended"));
+        });
+        var recording = Program();
+        await recording.StartAsync(Anna);
+        await Assert.ThrowsAsync<IOException>(recording.StopAsync);
+        Assert.Equal((0, 1), await Program().ProcessUnfinishedAsync());
+        Assert.Single(tries.Distinct());
+
+        SessionStore.AddOrUpdate(new SessionStore.SessionMeta { Id = tries[0].ToString("D") });
+
+        Assert.Equal((0, 0), await Program().ProcessUnfinishedAsync());
+        Assert.Equal(2, tries.Count);
+        Assert.False(File.Exists(mic));
     }
 
     [Fact]

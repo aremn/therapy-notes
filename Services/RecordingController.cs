@@ -23,7 +23,11 @@ namespace AudioRecorderTrayApp.Services
     }
 
     /// <param name="DurationSeconds">0 if not known. Then the end of the last phrase is used.</param>
-    public sealed record RecordedAudio(string MicPath, string SystemPath, int DurationSeconds, Client? Client, DateTime StartedAtUtc);
+    public sealed record RecordedAudio(string MicPath, string SystemPath, int DurationSeconds, Client? Client, DateTime StartedAtUtc)
+    {
+        /// <summary>Known before processing, so a session that is processed again is saved over itself.</summary>
+        public Guid SessionId { get; init; } = Guid.NewGuid();
+    }
 
     /// <summary>
     /// Records one session at a time. Earlier sessions are processed in the background, and their
@@ -102,6 +106,13 @@ namespace AudioRecorderTrayApp.Services
             {
                 try
                 {
+                    // The program ended after the session was saved and before the recording was deleted.
+                    if (SessionStore.Contains(recording.Audio.SessionId.ToString("D")))
+                    {
+                        recording.Finish();
+                        continue;
+                    }
+
                     await ProcessAsync(recording, recording.Audio);
                     saved++;
                 }

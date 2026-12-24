@@ -75,6 +75,8 @@ namespace AudioRecorderTrayApp.Services
                 session.ClientId = client.Id;
         });
 
+        public static bool Contains(string id) => LoadAll().Any(s => SameId(s.Id, id));
+
         public static bool AwaitsUpload(string id) => LoadAll().Any(s => SameId(s.Id, id) && s.AwaitsUpload);
 
         public static void MarkUploaded(string id) => Change(sessions =>
