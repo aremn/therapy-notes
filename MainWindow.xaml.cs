@@ -30,7 +30,7 @@ namespace AudioRecorderTrayApp
         private readonly NotifyIcon _trayIcon;
         private GlobalHotkey? _hotkey;
         private RecordingIndicatorWindow? _indicatorWindow;
-        private CombinedCallDetector? _callDetector;
+        private CallDetector? _callDetector;
         private string? _awaitedSessionId;
         private bool _updatingClients;
         private bool _shutdown;
@@ -223,7 +223,6 @@ namespace AudioRecorderTrayApp
 
             if (_recording.IsRecording && _indicatorWindow == null)
             {
-                _callDetector?.Pause();
                 _indicatorWindow = new RecordingIndicatorWindow(this);
                 _indicatorWindow.Show();
             }
@@ -231,7 +230,6 @@ namespace AudioRecorderTrayApp
             {
                 _indicatorWindow.StopTimerAndClose();
                 _indicatorWindow = null;
-                _callDetector?.Start();
             }
         }
 
@@ -260,14 +258,11 @@ namespace AudioRecorderTrayApp
                 return;
             }
 
-            if (_callDetector == null)
-            {
-                _callDetector = new CombinedCallDetector();
-                _callDetector.CallStarted += OnCallDetected;
-            }
-
-            if (!_recording.IsRecording)
-                _callDetector.Start();
+            if (_callDetector != null)
+                return;
+            _callDetector = new CallDetector();
+            _callDetector.CallStarted += OnCallDetected;
+            _callDetector.Start();
         }
 
         private void OnCallDetected() => Dispatcher.InvokeAsync(async () =>
@@ -275,13 +270,8 @@ namespace AudioRecorderTrayApp
             if (_recording.IsRecording || System.Windows.Application.Current.Windows.OfType<ConfirmationWindow>().Any())
                 return;
             var confirmation = new ConfirmationWindow();
-            if (confirmation.ShowDialog() != true || !SelectClient(confirmation))
-            {
-                _callDetector?.IgnoreCurrentCall();
-                return;
-            }
-
-            await StartRecordingAsync();
+            if (confirmation.ShowDialog() == true && SelectClient(confirmation))
+                await StartRecordingAsync();
         });
 
         private bool SelectClient(ConfirmationWindow confirmation) =>
