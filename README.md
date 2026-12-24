@@ -27,6 +27,7 @@ flowchart LR
 - **Reversible redaction.** Names, organizations, places, emails, phones, links, dates and addresses become aliases such as `[PERSON_1]`. One value keeps one alias through the session, and the map stays on the computer. Questions to the assistant are redacted the same way, and names return only in the window.
 - **Fails closed.** If redaction fails or returns a different number of lines, processing stops and nothing is uploaded.
 - **A recording is never lost silently.** One controller owns the recording. The session stays with the client who was selected at the start, and progress of an earlier session cannot hide that recording is on. If a microphone is unplugged or the disk is full, recording stops with a warning and the part before it is kept. If the program or Windows closes during a session, the recording is processed at the next start.
+- **A failed upload can be repeated.** The session is saved on the computer first. If it did not reach the server, its page says so and has a button to send it again.
 - **Audio does not pile up.** The two tracks are deleted once the transcript is saved. After a failure they stay in the application folder and the next start tries again.
 - **Each call is asked about once.** A call lasts while its program holds the microphone, so silence or another browser tab does not bring the question back during a session.
 - **The language model may only fix spelling.** If it changes the number of lines, a speaker or an alias, its text is discarded.

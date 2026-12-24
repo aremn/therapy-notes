@@ -262,7 +262,7 @@ namespace AudioRecorderTrayApp
                 _recording.Show(RecordingStatus.Ready);
         });
 
-        private void OnAnalysisFailed() => Dispatcher.InvokeAsync(() => _recording.Show(RecordingStatus.Ready));
+        private void OnAnalysisFailed(string localId) => Dispatcher.InvokeAsync(() => _recording.Show(RecordingStatus.Ready));
 
         public void ApplyAutoRecordSetting()
         {

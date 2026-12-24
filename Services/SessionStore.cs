@@ -20,6 +20,9 @@ namespace AudioRecorderTrayApp.Services
             public string? Title { get; set; }
             public string? ClientId { get; set; }
 
+            /// <summary>The server has not accepted it for analysis yet.</summary>
+            public bool AwaitsUpload { get; set; }
+
             // Older sessions store the client's name instead of the id.
             internal bool BelongsTo(Client client) => SameId(ClientId, client.Id) || SameId(ClientId, client.Name);
         }
@@ -60,6 +63,14 @@ namespace AudioRecorderTrayApp.Services
                 sessions[index] = meta;
             else
                 sessions.Add(meta);
+        });
+
+        public static bool AwaitsUpload(string id) => LoadAll().Any(s => SameId(s.Id, id) && s.AwaitsUpload);
+
+        public static void MarkUploaded(string id) => Change(sessions =>
+        {
+            foreach (var session in sessions.Where(s => SameId(s.Id, id)))
+                session.AwaitsUpload = false;
         });
 
         public static void ChangeId(string oldId, string newId) => Change(sessions =>

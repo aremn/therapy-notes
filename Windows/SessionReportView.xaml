@@ -113,7 +113,11 @@
                 <RowDefinition Height="Auto" x:Name="ChatRow"/>
             </Grid.RowDefinitions>
             
-            <TextBlock Grid.Row="0" x:Name="AnalysisStatusText" Style="{StaticResource PlaceholderTextStyle}" VerticalAlignment="Center"/>
+            <StackPanel Grid.Row="0" x:Name="AnalysisStatusPanel" VerticalAlignment="Center">
+                <TextBlock x:Name="AnalysisStatusText" Style="{StaticResource PlaceholderTextStyle}"/>
+                <Button x:Name="SendAgainButton" Content="Отправить снова" Click="SendAgain_Click" Margin="0,12,0,0"
+                        HorizontalAlignment="Center" Style="{StaticResource PrimaryButton}"/>
+            </StackPanel>
             <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="DetailsPanel" Margin="20,10,10,10">
                     <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Резюме сессии" Style="{StaticResource SectionHeaderStyle}"/><TextBlock x:Name="SummaryText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/></StackPanel></Border>

@@ -22,12 +22,14 @@ namespace AudioRecorderTrayApp
 
             Chat.OpenChanged += ResizeChat;
             TextUploader.AnalysisCompleted += OnAnalysisCompleted;
+            TextUploader.AnalysisFailed += OnAnalysisFailed;
             RemoteLinkStore.Linked += OnRemoteLinked;
             ThemeManager.ThemeChanged += OnThemeChanged;
             Unloaded += (_, _) =>
             {
                 _waiting.Cancel();
                 TextUploader.AnalysisCompleted -= OnAnalysisCompleted;
+                TextUploader.AnalysisFailed -= OnAnalysisFailed;
                 RemoteLinkStore.Linked -= OnRemoteLinked;
                 ThemeManager.ThemeChanged -= OnThemeChanged;
             };
@@ -51,6 +53,18 @@ namespace AudioRecorderTrayApp
             _waiting.Cancel();
             _waiting = new CancellationTokenSource();
             var waiting = _waiting.Token;
+            if (TextUploader.IsSending(_sessionId))
+            {
+                ShowStatus("Отправляем сессию на анализ...");
+                return;
+            }
+
+            if (SessionStore.AwaitsUpload(_sessionId))
+            {
+                ShowStatus("Сессия не отправлена на анализ.", canSend: true);
+                return;
+            }
+
             ShowStatus("Ждём анализ сессии...");
             try
             {
@@ -68,16 +82,30 @@ namespace AudioRecorderTrayApp
             }
         }
 
-        private void ShowStatus(string text)
+        private async void SendAgain_Click(object sender, RoutedEventArgs e)
         {
+            var sending = UploadOrchestrator.SendAgainAsync(_sessionId);
+            _ = ShowAnalysisAsync();
+            await sending;
+        }
+
+        private void ShowStatus(string text, bool canSend = false)
+        {
+            SendAgainButton.Visibility = VisibleIf(canSend);
             AnalysisStatusText.Text = text;
-            AnalysisStatusText.Visibility = Visibility.Visible;
+            AnalysisStatusPanel.Visibility = Visibility.Visible;
             DetailsPanel.Visibility = Visibility.Collapsed;
         }
 
         private void OnAnalysisCompleted(string localId, string sessionId) => Dispatcher.InvokeAsync(() =>
         {
             if (sessionId == _sessionId)
+                _ = ShowAnalysisAsync();
+        });
+
+        private void OnAnalysisFailed(string localId) => Dispatcher.InvokeAsync(() =>
+        {
+            if (localId == _sessionId)
                 _ = ShowAnalysisAsync();
         });
 
@@ -100,7 +128,7 @@ namespace AudioRecorderTrayApp
         internal void BindReport(AnalysisReport report)
         {
             _waiting.Cancel();
-            AnalysisStatusText.Visibility = Visibility.Collapsed;
+            AnalysisStatusPanel.Visibility = Visibility.Collapsed;
             DetailsPanel.Visibility = Visibility.Visible;
 
             SummaryText.Text = string.IsNullOrWhiteSpace(report.Summary) ? "Резюме не было сгенерировано." : report.Summary;

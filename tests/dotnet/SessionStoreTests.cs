@@ -5,6 +5,7 @@ using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
 using Xunit;
 
+[Collection("Private files")]
 public sealed class SessionStoreTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;
@@ -52,6 +53,19 @@ public sealed class SessionStoreTests : IDisposable
 
         Assert.Equal(["new", "old"], anna.Select(s => s.Id).Order());
         Assert.Equal(3, SessionStore.LoadFor(null).Count);
+    }
+
+    [Fact]
+    public void A_session_waits_for_upload_until_the_server_accepts_it()
+    {
+        SessionStore.AddOrUpdate(new() { Id = "one", AwaitsUpload = true });
+        SessionStore.AddOrUpdate(new() { Id = "two", AwaitsUpload = true });
+        SessionStore.Rename("one", "First");
+
+        SessionStore.MarkUploaded("one");
+
+        Assert.False(SessionStore.AwaitsUpload("one"));
+        Assert.True(SessionStore.AwaitsUpload("two"));
     }
 
     [Fact]

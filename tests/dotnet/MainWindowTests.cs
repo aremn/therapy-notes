@@ -11,8 +11,20 @@ using AudioRecorderTrayApp;
 using AudioRecorderTrayApp.Services;
 using Xunit;
 
-public class MainWindowTests
+[Collection("Private files")]
+public sealed class MainWindowTests : IDisposable
 {
+    private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;
+    private readonly (string Root, string Sessions) _original = (PrivateFile.Root, SessionStore.FilePath);
+
+    public MainWindowTests() => (PrivateFile.Root, SessionStore.FilePath) = (_folder, Path.Combine(_folder, "sessions.json"));
+
+    public void Dispose()
+    {
+        (PrivateFile.Root, SessionStore.FilePath) = _original;
+        Directory.Delete(_folder, recursive: true);
+    }
+
     [Fact]
     public void Main_window_shows_a_report() => OnInterfaceThread(() =>
     {
@@ -28,6 +40,7 @@ public class MainWindowTests
         EnterSendsAQuestion((SessionChatView)view.FindName("Chat"));
         Assert.Equal(Visibility.Visible, ((FrameworkElement)view.FindName("DetailsPanel")).Visibility);
         AdminWindowAsksForAFile(new AdminWindow());
+        AnUnsentSessionCanBeSentAgain();
         if (Environment.GetEnvironmentVariable("SCREENSHOT") is { } path)
         {
             var content = (FrameworkElement)window.Content;
@@ -46,6 +59,23 @@ public class MainWindowTests
     {
         ((Button)window.FindName("TranscribeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("Выберите существующий файл", ((TextBlock)window.FindName("StatusText")).Text);
+    }
+
+    private static void AnUnsentSessionCanBeSentAgain()
+    {
+        SessionStore.AddOrUpdate(new() { Id = "unsent", AwaitsUpload = true });
+        var view = new SessionReportView("unsent", "client: a");
+        var (status, button) = ((TextBlock)view.FindName("AnalysisStatusText"), (Button)view.FindName("SendAgainButton"));
+        Assert.Equal(("Сессия не отправлена на анализ.", Visibility.Visible), (status.Text, button.Visibility));
+
+        Assert.True(TextUploader.TryBegin("unsent"));
+        Assert.False(TextUploader.TryBegin("unsent"));
+        TextUploader.ReportFailure("unsent");
+        Assert.False(TextUploader.IsSending("unsent"));
+
+        SessionStore.MarkUploaded("unsent");
+        view = new SessionReportView("unsent", "client: a");
+        Assert.Equal(Visibility.Collapsed, ((Button)view.FindName("SendAgainButton")).Visibility);
     }
 
     private static void EnterSendsAQuestion(SessionChatView chat)

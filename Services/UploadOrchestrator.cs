@@ -99,15 +99,18 @@ namespace AudioRecorderTrayApp.Services
                 aliasToOriginal[alias] = original;
             MappingStore.Save(id, aliasToOriginal);
             SegmentsStore.Save(id, pipeline.Segments);
+            DialogueStore.Save(id, pipeline.PlainText);
             SessionStore.AddOrUpdate(new SessionStore.SessionMeta
             {
                 Id = id,
                 CreatedAtUtc = startedAtUtc,
                 DurationSeconds = duration,
                 Title = $"{titlePrefix} {startedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}",
-                ClientId = client?.Id
+                ClientId = client?.Id,
+                AwaitsUpload = true
             });
             Logger.Info($"Session saved locally id={id}");
+            TextUploader.TryBegin(id);
             _ = Task.Run(() => EnhanceAndUploadAsync(id, pipeline.PlainText, pipeline.Segments, duration, client?.RemoteId));
 
             return new Output
@@ -118,6 +121,25 @@ namespace AudioRecorderTrayApp.Services
                 DurationSeconds = duration,
                 Id = id
             };
+        }
+
+        /// <summary>Sends a saved session that did not reach the server.</summary>
+        public static async Task SendAgainAsync(string id)
+        {
+            if (!TextUploader.TryBegin(id))
+                return;
+            try
+            {
+                var session = SessionStore.LoadAll().First(s => s.Id == id);
+                var text = DialogueStore.Load(id) ?? throw new InvalidOperationException("Текст сессии не найден.");
+                var client = session.ClientId == null ? null : await ClientStore.GetByIdAsync(session.ClientId);
+                await TextUploader.UploadAsync(text, session.DurationSeconds, id, client?.RemoteId);
+            }
+            catch
+            {
+                TextUploader.ReportFailure(id);
+                throw;
+            }
         }
 
         private static async Task EnhanceAndUploadAsync(string id, string plainText, List<SpeakerSegment> segments, int duration, string? remoteClientId)
@@ -134,7 +156,7 @@ namespace AudioRecorderTrayApp.Services
             catch (Exception ex)
             {
                 Logger.Error($"Session {id} was not sent for analysis: {ex}");
-                TextUploader.ReportFailure();
+                TextUploader.ReportFailure(id);
             }
         }
 
