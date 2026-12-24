@@ -26,9 +26,6 @@ namespace AudioRecorderTrayApp
         public double SystemVolume { get; set; } = 1.0;
         public bool AutoRecordOnCall { get; set; } = false;
         public System.Windows.Point? IndicatorPosition { get; set; }
-        /// <summary>From versions that kept one key for all accounts.</summary>
-        public string? ProtectedClientKey { get; set; }
-
         /// <summary>The server knows the key of each account, so they must not be mixed.</summary>
         public Dictionary<string, string> ProtectedClientKeys { get; set; } = new();
 
@@ -113,12 +110,6 @@ namespace AudioRecorderTrayApp
 
         internal static byte[]? ReadClientKey(AppConfiguration settings, string account)
         {
-            if (!string.IsNullOrEmpty(settings.ProtectedClientKey))
-            {
-                settings.ProtectedClientKeys.TryAdd(account, settings.ProtectedClientKey);
-                settings.ProtectedClientKey = null;
-            }
-
             if (!settings.ProtectedClientKeys.TryGetValue(account, out var saved))
                 return null;
             try

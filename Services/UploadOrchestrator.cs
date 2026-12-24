@@ -114,6 +114,7 @@ namespace AudioRecorderTrayApp.Services
                 DurationSeconds = duration,
                 Title = $"{titlePrefix} {startedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}",
                 ClientId = client?.Id,
+                AccountId = App.Supabase.Auth.CurrentSession?.User?.Id,
                 AwaitsUpload = true
             });
             Logger.Info($"Session saved locally id={id}");

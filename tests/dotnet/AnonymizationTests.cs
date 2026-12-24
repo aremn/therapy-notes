@@ -45,6 +45,12 @@ public class AnonymizationTests
     }
 
     [Fact]
+    public void An_alias_that_an_imported_text_already_has_is_not_given_to_somebody_else()
+    {
+        Assert.Equal("[PERSON_1] и [PERSON_2]", AnonymizationService.ReplaceTags("[PERSON_1] и [PER: Лёша]", new AnonymizationService.Mapping()));
+    }
+
+    [Fact]
     public void Question_uses_the_aliases_of_the_session()
     {
         var mapping = AnonymizationService.Mapping.FromAliases(new Dictionary<string, string> { ["PERSON_1"] = "Иван Петров", ["PERSON_2"] = "Анна" });

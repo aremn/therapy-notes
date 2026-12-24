@@ -59,10 +59,11 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
     is spelled like it and starts at almost the same time. Of two such words the closer one is the last
     one again, what follows it is new: in "да, да" the second is kept.
     """
-    if not offsets:
-        return  # nothing to hand over to
-    while words and words[-1]["start"] >= kept_from:
-        words.pop()
+    handed_over = next(
+        (i for i, word in enumerate(words) if word["start"] >= kept_from), len(words)
+    )
+    replaced = words[handed_over:]
+    del words[handed_over:]
     last = words[-1] if words else None
     new, distance = [], JITTER_SEC
     for item in offsets:
@@ -80,7 +81,7 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
         if start < kept_from - JITTER_SEC or (last and (start + end) / 2 < last["end"]):
             continue
         new.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})
-    words.extend(new)
+    words.extend(new or replaced)  # without a new word there is nothing to hand over to
 
 
 def transcribe(processor, model, audio: torch.Tensor) -> list[dict]:

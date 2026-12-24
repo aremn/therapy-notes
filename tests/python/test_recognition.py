@@ -97,14 +97,15 @@ def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch, seconds, par
     assert [item["start"] for item in words] == [1.2, 29.2][: len(parts)]
 
 
-def test_an_empty_part_does_not_take_words_from_the_previous_one(monkeypatch):
+@pytest.mark.parametrize("next_part", [[], [word("я", 0.4, 0.6)]])
+def test_a_part_with_nothing_new_does_not_take_words_from_the_previous_one(monkeypatch, next_part):
     for name in ("torch", "transformers", "transformers.utils"):
         monkeypatch.setitem(sys.modules, name, MagicMock())
     from gigaam_transcribe import add_words
 
     words = []
     add_words(words, [word("я", 28.4, 28.6), word("против", 29.2, 29.6)], 0, 0)
-    add_words(words, [], 28, 29)
+    add_words(words, next_part, 28, 29)
     assert [item["word"] for item in words] == ["я", "против"]
 
 

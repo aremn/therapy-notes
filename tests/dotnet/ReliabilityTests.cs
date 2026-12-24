@@ -12,11 +12,10 @@ public class ReliabilityTests
     public void Another_account_does_not_get_the_key_of_the_first_one()
     {
         var saved = Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect([1, 2, 3], null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
-        var settings = new AppConfiguration { ProtectedClientKey = saved };
+        var settings = new AppConfiguration { ProtectedClientKeys = { ["anna"] = saved } };
 
         Assert.Equal([1, 2, 3], AppSettings.ReadClientKey(settings, "anna"));
         Assert.Null(AppSettings.ReadClientKey(settings, "oleg"));
-        Assert.Equal([1, 2, 3], AppSettings.ReadClientKey(settings, "anna"));
     }
 
     [Fact]
@@ -26,9 +25,9 @@ public class ReliabilityTests
         try
         {
             var path = Path.Combine(folder.FullName, "settings.json");
-            File.WriteAllText(path, "{\"ProtectedClientKey\": \"secret");
+            File.WriteAllText(path, "{\"ProtectedClientKeys\": {\"anna\": \"secret");
 
-            Assert.Null(AppSettings.Read(path).ProtectedClientKey);
+            Assert.Empty(AppSettings.Read(path).ProtectedClientKeys);
 
             Assert.False(File.Exists(path));
             Assert.Contains("secret", File.ReadAllText(Assert.Single(Directory.GetFiles(folder.FullName, "*.broken"))));

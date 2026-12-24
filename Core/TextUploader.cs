@@ -25,10 +25,11 @@ namespace AudioRecorderTrayApp
 
         public static async Task UploadAsync(string text, int durationSeconds, string localSessionId, string? remoteClientId)
         {
-            var account = App.Supabase.Auth.CurrentSession?.User?.Id;
             try
             {
                 var signIn = App.Supabase.Auth.CurrentSession ?? throw new InvalidOperationException("Пользователь не аутентифицирован.");
+                if (!SessionStore.MayBeSentBy(signIn.User?.Id, localSessionId))
+                    throw new InvalidOperationException("Сессия записана под другим аккаунтом.");
                 var remoteId = await Api.SubmitAsync(
                     App.SupabaseBaseUrl + "/functions/v1/submit-for-analysis",
                     signIn.AccessToken!,
@@ -43,14 +44,7 @@ namespace AudioRecorderTrayApp
             }
             catch (SignInExpiredException)
             {
-                var signedIn = AuthHelper.SignInAgain();
-                if (signedIn && App.Supabase.Auth.CurrentSession?.User?.Id != account)
-                {
-                    Notify("Вы вошли под другим аккаунтом. Сессия не отправлена.");
-                    signedIn = false;
-                }
-
-                if (signedIn)
+                if (AuthHelper.SignInAgain())
                     await UploadAsync(text, durationSeconds, localSessionId, remoteClientId);
                 else
                     ReportFailure(localSessionId);

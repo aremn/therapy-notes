@@ -21,6 +21,9 @@ namespace AudioRecorderTrayApp.Services
             public string? Title { get; set; }
             public string? ClientId { get; set; }
 
+            /// <summary>The account that was signed in when it was saved. It is not sent from another one.</summary>
+            public string? AccountId { get; set; }
+
             /// <summary>The server has not accepted it for analysis yet.</summary>
             public bool AwaitsUpload { get; set; }
 
@@ -76,6 +79,10 @@ namespace AudioRecorderTrayApp.Services
         });
 
         public static bool Contains(string id) => LoadAll().Any(s => SameId(s.Id, id));
+
+        /// <summary>Sessions of older versions do not say whose they are.</summary>
+        public static bool MayBeSentBy(string? account, string id) =>
+            LoadAll().FirstOrDefault(s => SameId(s.Id, id))?.AccountId is not { } owner || owner == account;
 
         public static bool AwaitsUpload(string id) => LoadAll().Any(s => SameId(s.Id, id) && s.AwaitsUpload);
 

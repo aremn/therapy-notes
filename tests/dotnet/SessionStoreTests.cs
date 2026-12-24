@@ -80,6 +80,16 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_session_is_sent_only_from_the_account_that_recorded_it()
+    {
+        SessionStore.AddOrUpdate(new() { Id = "one", AccountId = "anna" });
+        SessionStore.AddOrUpdate(new() { Id = "old" });
+
+        Assert.Equal((true, false), (SessionStore.MayBeSentBy("anna", "one"), SessionStore.MayBeSentBy("oleg", "one")));
+        Assert.True(SessionStore.MayBeSentBy("oleg", "old"));
+    }
+
+    [Fact]
     public void Renaming_saves_only_a_real_change()
     {
         SessionStore.AddOrUpdate(Session("one"));
