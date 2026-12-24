@@ -12,7 +12,7 @@ namespace AudioRecorderTrayApp.Services
         public static void Save(string localId, string remoteId)
         {
             Directory.CreateDirectory(RootDir);
-            File.WriteAllText(PathFor(localId), remoteId ?? string.Empty);
+            AtomicFile.WriteAllText(PathFor(localId), remoteId ?? string.Empty);
         }
 
         public static string? Load(string localId)
@@ -23,79 +23,26 @@ namespace AudioRecorderTrayApp.Services
             return File.ReadAllText(p).Trim();
         }
 
-        public static void MigrateLocalIdToRemote(string localId, string remoteId)
+        /// <summary>
+        /// Moves a session to the id the server gave it. Everything is copied before the list points to
+        /// the new id, so if a step fails the session stays readable under its local id.
+        /// </summary>
+        public static void MoveToRemoteId(string localId, string remoteId)
         {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(localId) || string.IsNullOrWhiteSpace(remoteId))
-                    return;
-                Directory.CreateDirectory(RootDir);
-                Save(localId, remoteId);
-                try
-                {
-                    if (!DialogueStore.MigrateId(localId, remoteId))
-                    {
-                        var content = DialogueStore.Load(localId);
-                        if (!string.IsNullOrEmpty(content))
-                            DialogueStore.Save(remoteId, content);
-                    }
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    MappingStore.Save(remoteId, MappingStore.Load(localId) ?? new System.Collections.Generic.Dictionary<string, string>());
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    SegmentsStore.MigrateId(localId, remoteId);
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    var cached = AnalysisStore.Load(localId);
-                    if (!string.IsNullOrWhiteSpace(cached))
-                        AnalysisStore.Save(remoteId, cached);
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    var list = SessionStore.LoadAll();
-                    var meta = list.FirstOrDefault(s => string.Equals(s.Id, localId, StringComparison.OrdinalIgnoreCase));
-                    if (meta != null)
-                    {
-                        SessionStore.AddOrUpdate(new SessionStore.SessionMeta { Id = remoteId, CreatedAtUtc = meta.CreatedAtUtc, DurationSeconds = meta.DurationSeconds, Title = meta.Title, ClientId = meta.ClientId });
-                        SessionStore.Remove(localId);
-                    }
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    Linked?.Invoke(localId, remoteId);
-                }
-                catch
-                {
-                }
-            }
-            catch
-            {
-            }
+            Save(localId, remoteId);
+            MappingStore.Save(remoteId, MappingStore.Load(localId) ?? throw Unreadable("names", localId));
+            DialogueStore.Save(remoteId, DialogueStore.Load(localId) ?? throw Unreadable("text", localId));
+            SegmentsStore.Save(remoteId, SegmentsStore.Load(localId) ?? throw Unreadable("segments", localId));
+            if (AnalysisStore.Load(localId) is { Length: > 0 } analysis)
+                AnalysisStore.Save(remoteId, analysis);
+            SessionStore.ChangeId(localId, remoteId);
+            DialogueStore.Delete(localId);
+            SegmentsStore.Delete(localId);
+            Linked?.Invoke(localId, remoteId);
         }
+
+        private static InvalidOperationException Unreadable(string part, string id) =>
+            new($"The {part} of session {id} cannot be read, so it keeps its local id.");
 
         private static string Sanitize(string id)
         {

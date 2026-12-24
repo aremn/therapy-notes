@@ -14,7 +14,8 @@ namespace AudioRecorderTrayApp
 {
     public static class TextUploader
     {
-        public static event Action? AnalysisCompleted;
+        /// <summary>The local id of the session and the id it has now.</summary>
+        public static event Action<string, string>? AnalysisCompleted;
         public static event Action? AnalysisFailed;
         private static string Truncate(string? s, int max)
         {
@@ -46,8 +47,9 @@ namespace AudioRecorderTrayApp
             };
         }
 
-        public static async Task UploadAsync(string rawText, int durationSeconds, string? localSessionId = null, string? remoteClientId = null)
+        public static async Task UploadAsync(string rawText, int durationSeconds, string localSessionId, string? remoteClientId)
         {
+            var completed = false;
             try
             {
                 var user = App.Supabase.Auth.CurrentUser;
@@ -128,6 +130,7 @@ namespace AudioRecorderTrayApp
                     delayMs = Math.Min(delayMs * 2, 10000);
                 }
 
+                var sessionId = localSessionId;
                 if (okBody == null)
                     throw new Exception("Не удалось получить ответ от сервера");
                 Services.Logger.Info($"UploadAsync OK: response length={okBody.Length}");
@@ -161,11 +164,11 @@ namespace AudioRecorderTrayApp
                     }
 
                     var remoteId = GetAnyId(root);
-                    if (!string.IsNullOrWhiteSpace(remoteId) && !string.IsNullOrWhiteSpace(localSessionId))
+                    if (!string.IsNullOrWhiteSpace(remoteId))
                     {
-                        Services.RemoteLinkStore.Save(localSessionId, remoteId);
-                        Services.RemoteLinkStore.MigrateLocalIdToRemote(localSessionId, remoteId);
-                        Services.Logger.Info($"Remote link saved and data migrated: local={localSessionId} -> remote={remoteId}");
+                        Services.RemoteLinkStore.MoveToRemoteId(localSessionId, remoteId);
+                        sessionId = remoteId;
+                        Services.Logger.Info($"Session moved: local={localSessionId} -> remote={remoteId}");
                     }
                     else
                     {
@@ -174,17 +177,12 @@ namespace AudioRecorderTrayApp
                 }
                 catch (Exception ex)
                 {
-                    Services.Logger.Warn($"UploadAsync: failed to parse remote id from response: {ex.Message}");
+                    Services.Logger.Warn($"UploadAsync: session {localSessionId} keeps its local id: {ex.Message}");
                 }
 
                 System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow("Анализ успешно завершен!").Show());
-                try
-                {
-                    AnalysisCompleted?.Invoke();
-                }
-                catch
-                {
-                }
+                completed = true;
+                AnalysisCompleted?.Invoke(localSessionId, sessionId);
             }
             catch (Exception ex)when (AuthHelper.IsJwtExpiredError(ex))
             {
@@ -195,9 +193,15 @@ namespace AudioRecorderTrayApp
                 Services.Logger.Error($"UploadAsync exception: {ex}");
                 Debug.WriteLine($"!!! ОШИБКА ОТПРАВКИ ТЕКСТА: {ex}");
                 System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow($"Ошибка отправки: {ex.Message}").Show());
-                AnalysisFailed?.Invoke();
+            }
+            finally
+            {
+                if (!completed)
+                    ReportFailure();
             }
         }
+
+        public static void ReportFailure() => AnalysisFailed?.Invoke();
 
         private static string NumberLines(string input)
         {

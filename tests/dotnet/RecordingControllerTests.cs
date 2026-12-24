@@ -1,0 +1,81 @@
+using AudioRecorderTrayApp.Models;
+using AudioRecorderTrayApp.Services;
+using Xunit;
+
+public class RecordingControllerTests
+{
+    private sealed class FakeRecorder(Exception? startError = null) : IRecorder
+    {
+        public bool Disposed { get; private set; }
+        public Task StartAsync() => startError == null ? Task.CompletedTask : Task.FromException(startError);
+        public Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync() =>
+            Task.FromResult<(string?, string?, int)>(("mic.wav", "system.wav", 60));
+        public void Dispose() => Disposed = true;
+    }
+
+    private static readonly Client Anna = new() { Id = "anna", Name = "Anna" };
+    private static readonly Client Oleg = new() { Id = "oleg", Name = "Oleg" };
+
+    [Fact]
+    public async Task Session_goes_to_the_client_who_was_recorded()
+    {
+        RecordedAudio? processed = null;
+        var recording = new RecordingController(() => new FakeRecorder(), audio =>
+        {
+            processed = audio;
+            return Task.FromResult("session");
+        });
+
+        await recording.StartAsync(Anna);
+        await recording.StartAsync(Oleg);
+
+        Assert.Equal("session", await recording.StopAsync());
+        Assert.Equal(new RecordedAudio("mic.wav", "system.wav", 60, Anna), processed);
+        Assert.Equal(RecordingStatus.WaitingForAnalysis, recording.Status);
+    }
+
+    [Fact]
+    public async Task Progress_of_an_earlier_session_does_not_hide_the_current_recording()
+    {
+        var transcription = new TaskCompletionSource<string>();
+        var recording = new RecordingController(() => new FakeRecorder(), _ => transcription.Task);
+        await recording.StartAsync(Anna);
+        var first = recording.StopAsync();
+        Assert.Equal(RecordingStatus.Preparing, recording.Status);
+
+        await recording.StartAsync(Oleg);
+        transcription.SetResult("first");
+        await first;
+        recording.Show(RecordingStatus.AnalysisReceived);
+        recording.Show(RecordingStatus.Ready);
+
+        Assert.True(recording.IsRecording);
+        Assert.Equal(RecordingStatus.Recording, recording.Status);
+    }
+
+    [Fact]
+    public async Task Failed_start_leaves_nothing_running()
+    {
+        var broken = new FakeRecorder(new InvalidOperationException("no microphone"));
+        var recording = new RecordingController(() => broken, _ => Task.FromResult("session"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => recording.StartAsync(Anna));
+
+        Assert.True(broken.Disposed);
+        Assert.False(recording.IsRecording);
+        Assert.Equal(RecordingStatus.Ready, recording.Status);
+        Assert.Null(await recording.StopAsync());
+    }
+
+    [Fact]
+    public async Task Failed_processing_returns_to_ready()
+    {
+        var recording = new RecordingController(
+            () => new FakeRecorder(), _ => Task.FromException<string>(new InvalidOperationException("no model")));
+        await recording.StartAsync(Anna);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(recording.StopAsync);
+
+        Assert.Equal(RecordingStatus.Ready, recording.Status);
+    }
+}

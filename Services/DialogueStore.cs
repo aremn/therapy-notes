@@ -28,7 +28,7 @@ namespace AudioRecorderTrayApp.Services
                 WriteIndented = true
             };
             var json = JsonSerializer.Serialize(payload, options);
-            File.WriteAllText(jsonPath, json, new UTF8Encoding(true));
+            AtomicFile.WriteAllText(jsonPath, json, new UTF8Encoding(true));
         }
 
         public static bool Delete(string transcriptionId)
@@ -59,42 +59,6 @@ namespace AudioRecorderTrayApp.Services
                 }
 
                 return any;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static bool MigrateId(string oldId, string newId)
-        {
-            try
-            {
-                Directory.CreateDirectory(RootDir);
-                var oldSan = Sanitize(oldId);
-                var newSan = Sanitize(newId);
-                var oldJson = Path.Combine(RootDir, oldSan + ".json");
-                var newJson = Path.Combine(RootDir, newSan + ".json");
-                if (!File.Exists(oldJson))
-                {
-                    var txt = Path.Combine(RootDir, oldSan + ".txt");
-                    if (File.Exists(txt))
-                    {
-                        var txtContent = File.ReadAllText(txt, Encoding.UTF8);
-                        Save(newId, txtContent);
-                        File.Delete(txt);
-                        return true;
-                    }
-
-                    return false;
-                }
-
-                var content = File.ReadAllText(oldJson, Encoding.UTF8);
-                if (File.Exists(newJson))
-                    File.Delete(newJson);
-                File.WriteAllText(newJson, content, new UTF8Encoding(true));
-                File.Delete(oldJson);
-                return true;
             }
             catch
             {
@@ -148,7 +112,7 @@ namespace AudioRecorderTrayApp.Services
                         WriteIndented = true
                     };
                     var json = JsonSerializer.Serialize(payload, options);
-                    File.WriteAllText(jsonPath, json, new UTF8Encoding(true));
+                    AtomicFile.WriteAllText(jsonPath, json, new UTF8Encoding(true));
                     return txtContent;
                 }
                 catch
@@ -177,7 +141,7 @@ namespace AudioRecorderTrayApp.Services
                     WriteIndented = true
                 };
                 var json = JsonSerializer.Serialize(payload, options);
-                File.WriteAllText(jsonPath, json, new UTF8Encoding(true));
+                AtomicFile.WriteAllText(jsonPath, json, new UTF8Encoding(true));
             }
             catch
             {

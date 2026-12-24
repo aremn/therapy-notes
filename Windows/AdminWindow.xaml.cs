@@ -164,7 +164,7 @@ namespace AudioRecorderTrayApp
                     clientWav = path;
                 }
 
-                var result = await UploadOrchestrator.ProcessAndUploadAsync(therapistWav, clientWav);
+                var result = await UploadOrchestrator.ProcessAndUploadAsync(new RecordedAudio(therapistWav, clientWav, 0, CurrentClientService.CurrentClient));
                 _currentSessionId = result.Id;
                 SetStatus($"Готово: сессия {result.Id}, сегментов={result.Segments.Count}, длит.={result.DurationSeconds}с");
                 try

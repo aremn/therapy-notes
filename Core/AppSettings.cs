@@ -83,7 +83,7 @@ namespace AudioRecorderTrayApp
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
                 string json = JsonSerializer.Serialize(Current);
-                File.WriteAllText(_filePath, json);
+                Services.AtomicFile.WriteAllText(_filePath, json);
             }
             catch
             {

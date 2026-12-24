@@ -20,10 +20,10 @@ namespace AudioRecorderTrayApp.Services
             public string Id { get; set; } = string.Empty;
         }
 
-        public static async Task<Output> ProcessAndUploadAsync(string therapistWav, string clientWav, int? durationOverrideSeconds = null, CancellationToken ct = default)
+        public static async Task<Output> ProcessAndUploadAsync(RecordedAudio audio, CancellationToken ct = default)
         {
-            var therapist = await TranscriptionService.TranscribeFileToSegmentsAsync(therapistWav, "therapist", ct);
-            var client = await TranscriptionService.TranscribeFileToSegmentsAsync(clientWav, "client", ct);
+            var therapist = await TranscriptionService.TranscribeFileToSegmentsAsync(audio.MicPath, "therapist", ct);
+            var client = await TranscriptionService.TranscribeFileToSegmentsAsync(audio.SystemPath, "client", ct);
             Logger.Info($"Anonymization start: therapistSegs={therapist.Count} clientSegs={client.Count}");
             var pipeline = await ClientPipeline.BuildAsync(therapist, client, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
@@ -31,13 +31,14 @@ namespace AudioRecorderTrayApp.Services
             foreach (var s in pipeline.Segments)
                 if (s.End > lastEnd)
                     lastEnd = s.End;
-            var duration = durationOverrideSeconds ?? (int)Math.Round(lastEnd);
-            return SaveAndUpload(pipeline, duration, "Сессия");
+            var duration = audio.DurationSeconds > 0 ? audio.DurationSeconds : (int)Math.Round(lastEnd);
+            return SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)
         {
             Logger.Info("Starting text processing pipeline.");
+            var client = CurrentClientService.CurrentClient;
             var segments = new List<SpeakerSegment>();
             var lines = rawText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
             double pseudoTime = 0.0;
@@ -83,14 +84,14 @@ namespace AudioRecorderTrayApp.Services
             var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
             var duration = segments.Count * 5;
-            return SaveAndUpload(pipeline, duration, "Сессия (текст)");
+            return SaveAndUpload(pipeline, duration, "Сессия (текст)", client);
         }
 
         /// <summary>
         /// Saves the session on this computer, then sends the redacted text in the background.
         /// A session whose alias map or segments cannot be saved is not uploaded: its report could never be read.
         /// </summary>
-        private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix)
+        private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client)
         {
             var id = Guid.NewGuid().ToString("D");
             // Several spellings of one name share an alias, so this cannot be ToDictionary.
@@ -99,7 +100,6 @@ namespace AudioRecorderTrayApp.Services
                 aliasToOriginal[alias] = original;
             MappingStore.Save(id, aliasToOriginal);
             SegmentsStore.Save(id, pipeline.Segments);
-            var client = CurrentClientService.CurrentClient;
             SessionStore.AddOrUpdate(new SessionStore.SessionMeta
             {
                 Id = id,
@@ -135,6 +135,7 @@ namespace AudioRecorderTrayApp.Services
             catch (Exception ex)
             {
                 Logger.Error($"Session {id} was not sent for analysis: {ex}");
+                TextUploader.ReportFailure();
             }
         }
 

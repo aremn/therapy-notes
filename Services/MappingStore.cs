@@ -26,7 +26,7 @@ namespace AudioRecorderTrayApp.Services
                     WriteIndented = true
                 };
                 var json = JsonSerializer.Serialize(aliasToOriginal, options);
-                File.WriteAllText(path, json, new System.Text.UTF8Encoding(true));
+                AtomicFile.WriteAllText(path, json, new System.Text.UTF8Encoding(true));
                 try
                 {
                     var fi = new FileInfo(path);
@@ -94,7 +94,7 @@ namespace AudioRecorderTrayApp.Services
                         WriteIndented = true
                     };
                     var pretty = JsonSerializer.Serialize(JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>(), options);
-                    File.WriteAllText(jsonPath, pretty, new System.Text.UTF8Encoding(true));
+                    AtomicFile.WriteAllText(jsonPath, pretty, new System.Text.UTF8Encoding(true));
                 }
                 catch
                 {

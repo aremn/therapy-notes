@@ -25,11 +25,11 @@ namespace AudioRecorderTrayApp.Services
                     WriteIndented = true
                 };
                 var pretty = JsonSerializer.Serialize(doc.RootElement, options);
-                File.WriteAllText(path, pretty, new System.Text.UTF8Encoding(true));
+                AtomicFile.WriteAllText(path, pretty, new System.Text.UTF8Encoding(true));
             }
             catch
             {
-                File.WriteAllText(path, analysisJson ?? string.Empty, new System.Text.UTF8Encoding(true));
+                AtomicFile.WriteAllText(path, analysisJson ?? string.Empty, new System.Text.UTF8Encoding(true));
             }
         }
 
@@ -55,13 +55,13 @@ namespace AudioRecorderTrayApp.Services
                     WriteIndented = true
                 };
                 var pretty = JsonSerializer.Serialize(doc.RootElement, options);
-                File.WriteAllText(jsonPath, pretty, new System.Text.UTF8Encoding(true));
+                AtomicFile.WriteAllText(jsonPath, pretty, new System.Text.UTF8Encoding(true));
             }
             catch
             {
                 try
                 {
-                    File.WriteAllText(jsonPath, json ?? string.Empty, new System.Text.UTF8Encoding(true));
+                    AtomicFile.WriteAllText(jsonPath, json ?? string.Empty, new System.Text.UTF8Encoding(true));
                 }
                 catch
                 {

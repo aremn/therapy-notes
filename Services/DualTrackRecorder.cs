@@ -7,7 +7,7 @@ using NAudio.Wave;
 
 namespace AudioRecorderTrayApp.Services
 {
-    public sealed class DualTrackRecorder : IDisposable
+    public sealed class DualTrackRecorder : IRecorder
     {
         private WasapiCapture? _mic;
         private WasapiLoopbackCapture? _loopback;

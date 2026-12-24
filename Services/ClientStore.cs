@@ -48,8 +48,7 @@ namespace AudioRecorderTrayApp.Services
                 }
                 else
                 {
-                    Logger.Error("Failed to create remote client. Local client was not saved.");
-                    return;
+                    throw new InvalidOperationException("Клиент не сохранён: сервер не ответил.");
                 }
             }
             else

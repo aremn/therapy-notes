@@ -36,7 +36,10 @@ namespace AudioRecorderTrayApp
             DispatcherUnhandledException += (s, args) =>
             {
                 args.Handled = true;
-                ShowFatalError(args.Exception, "Dispatcher");
+                if (MainWindow is { IsLoaded: true })
+                    ReportError(args.Exception);
+                else
+                    ShowFatalError(args.Exception, "Dispatcher");
             };
             Exit += OnAppExit;
             AppSettings.Load();
@@ -133,6 +136,13 @@ namespace AudioRecorderTrayApp
             catch
             {
             }
+        }
+
+        /// <summary>An error in one window must not close the program, because it may be recording.</summary>
+        private static void ReportError(Exception ex)
+        {
+            Services.Logger.Error($"Unexpected error: {ex}");
+            new NotificationWindow($"Ошибка: {ex.Message}. Подробности в журнале.").Show();
         }
 
         private void ShowFatalError(Exception? ex, string context)

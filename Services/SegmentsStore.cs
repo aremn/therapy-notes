@@ -20,7 +20,7 @@ namespace AudioRecorderTrayApp.Services
             var json = JsonSerializer.Serialize(segments ?? new List<SpeakerSegment>());
             var bytes = Encoding.UTF8.GetBytes(json);
             var protectedBytes = ProtectedData.Protect(bytes, optionalEntropy: null, scope: DataProtectionScope.CurrentUser);
-            File.WriteAllBytes(path, protectedBytes);
+            AtomicFile.WriteAllBytes(path, protectedBytes);
         }
 
         public static IList<SpeakerSegment>? Load(string sessionId)
@@ -34,25 +34,7 @@ namespace AudioRecorderTrayApp.Services
             return JsonSerializer.Deserialize<List<SpeakerSegment>>(json);
         }
 
-        public static bool MigrateId(string oldId, string newId)
-        {
-            try
-            {
-                Directory.CreateDirectory(RootDir);
-                var oldPath = Path.Combine(RootDir, Sanitize(oldId) + ".bin");
-                var newPath = Path.Combine(RootDir, Sanitize(newId) + ".bin");
-                if (!File.Exists(oldPath))
-                    return false;
-                if (File.Exists(newPath))
-                    File.Delete(newPath);
-                File.Move(oldPath, newPath);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        public static void Delete(string sessionId) => File.Delete(Path.Combine(RootDir, Sanitize(sessionId) + ".bin"));
 
         private static string Sanitize(string id)
         {

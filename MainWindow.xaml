@@ -164,6 +164,7 @@
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                 <ListView x:Name="SessionsList"
                           KeyDown="SessionsList_KeyDown"
+                          MouseDoubleClick="SessionsList_DoubleClick"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           BorderThickness="0" Background="Transparent"
                           ItemContainerStyle="{StaticResource SessionListViewItemStyle}">
