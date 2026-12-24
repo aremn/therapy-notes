@@ -9,7 +9,7 @@ namespace AudioRecorderTrayApp.Services
 {
     public static class PythonService
     {
-        private static string GetPythonPath()
+        internal static string GetPythonPath()
         {
             var configured = AppSettings.Current.PythonPath;
             if (!string.IsNullOrWhiteSpace(configured))

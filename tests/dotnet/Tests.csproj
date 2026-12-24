@@ -14,4 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\AudioRecorderTrayApp.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="demo-*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

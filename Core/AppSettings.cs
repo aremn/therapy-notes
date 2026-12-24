@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -40,8 +41,6 @@ namespace AudioRecorderTrayApp
         [JsonIgnore]
         public bool NumberTranscriptForLLM => true;
 
-        [JsonIgnore]
-        public bool UseTextEnhancement => true;
         public string PythonPath { get; set; } = ".venv\\Scripts\\python.exe";
         public string NatashaScript { get; set; } = "natasha_redact.py";
         public string EnhancerScript { get; set; } = "enhancer.py";
@@ -61,19 +60,23 @@ namespace AudioRecorderTrayApp
         public static AppConfiguration Current { get; private set; } = new AppConfiguration();
 
         private static byte[]? _clientKey;
-        public static void Load()
+        public static void Load() => Current = Read(_filePath);
+
+        internal static AppConfiguration Read(string path)
         {
+            if (!File.Exists(path))
+                return new AppConfiguration();
             try
             {
-                if (File.Exists(_filePath))
-                {
-                    string json = File.ReadAllText(_filePath);
-                    Current = JsonSerializer.Deserialize<AppConfiguration>(json) ?? new AppConfiguration();
-                }
+                return JsonSerializer.Deserialize<AppConfiguration>(File.ReadAllText(path)) ?? new AppConfiguration();
             }
-            catch
+            catch (JsonException ex)
             {
-                Current = new AppConfiguration();
+                // The file also holds the client key, so the next save must not replace it.
+                var copy = $"{path}.{DateTime.Now:yyyyMMdd-HHmmss}.broken";
+                File.Move(path, copy);
+                Services.Logger.Error($"Settings were unreadable and moved to {copy}: {ex.Message}");
+                return new AppConfiguration();
             }
         }
 
@@ -82,11 +85,11 @@ namespace AudioRecorderTrayApp
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-                string json = JsonSerializer.Serialize(Current);
-                Services.AtomicFile.WriteAllText(_filePath, json);
+                Services.AtomicFile.WriteAllText(_filePath, JsonSerializer.Serialize(Current));
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                Services.Logger.Error($"Settings were not saved: {ex.Message}");
             }
         }
 
@@ -97,72 +100,49 @@ namespace AudioRecorderTrayApp
             HotkeyChanged?.Invoke(Current.Hotkey);
         }
 
+        private static readonly SemaphoreSlim _clientKeyLock = new(1, 1);
+
+        /// <summary>The key that encrypts uploads. It is kept only after the server has it, or the server could not read them.</summary>
         public static async Task<byte[]> GetOrCreateClientKeyAsync()
         {
-            if (_clientKey != null)
-                return _clientKey;
-            var user = App.Supabase.Auth.CurrentUser;
-            if (user == null)
-                throw new Exception("Пользователь не аутентифицирован для получения ключа.");
-            if (!string.IsNullOrEmpty(Current.ProtectedClientKey))
-            {
-                try
-                {
-                    var protectedBytes = Convert.FromBase64String(Current.ProtectedClientKey);
-                    var unprotected = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
-                    if (unprotected.Length == 32)
-                    {
-                        _clientKey = unprotected;
-                        Debug.WriteLine("[AppSettings] Ключ восстановлен из локального хранилища.");
-                        return _clientKey;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[AppSettings] Не удалось расшифровать локальный ключ: {ex.Message}");
-                }
-            }
-
-            Debug.WriteLine("[AppSettings] Ключ не найден. Генерирую новый...");
-            _clientKey = RandomNumberGenerator.GetBytes(32);
+            await _clientKeyLock.WaitAsync();
             try
             {
-                var protectedNew = ProtectedData.Protect(_clientKey, null, DataProtectionScope.CurrentUser);
-                Current.ProtectedClientKey = Convert.ToBase64String(protectedNew);
-                Save();
-                Debug.WriteLine("[AppSettings] Новый ключ сохранен локально.");
+                return _clientKey ??= ReadClientKey() ?? await CreateClientKeyAsync();
             }
-            catch (Exception ex)
+            finally
             {
-                Debug.WriteLine($"[AppSettings] Ошибка сохранения локального ключа: {ex.Message}");
+                _clientKeyLock.Release();
             }
+        }
 
+        private static byte[]? ReadClientKey()
+        {
+            if (string.IsNullOrEmpty(Current.ProtectedClientKey))
+                return null;
             try
             {
-                using var http = new HttpClient();
-                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", App.Supabase.Auth.CurrentSession!.AccessToken);
-                var edgeUrl = App.SupabaseBaseUrl + "/functions/v1/save-client-key";
-                var payload = new
-                {
-                    clientKeyBase64 = Convert.ToBase64String(_clientKey)
-                };
-                var resp = await http.PostAsJsonAsync(edgeUrl, payload);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    var err = await resp.Content.ReadAsStringAsync();
-                    Debug.WriteLine($"[AppSettings] save-client-key failed: {resp.StatusCode} {err}");
-                }
-                else
-                {
-                    Debug.WriteLine("[AppSettings] Client key saved on server.");
-                }
+                return ProtectedData.Unprotect(Convert.FromBase64String(Current.ProtectedClientKey), null, DataProtectionScope.CurrentUser);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
             {
-                Debug.WriteLine($"[AppSettings] Не удалось сохранить ключ на сервере: {ex.Message}");
+                // Windows can only decrypt it for the account that saved it.
+                Services.Logger.Error($"The saved client key is unreadable, a new one will be created: {ex.Message}");
+                return null;
             }
+        }
 
-            return _clientKey;
+        private static async Task<byte[]> CreateClientKeyAsync()
+        {
+            var session = App.Supabase.Auth.CurrentSession ?? throw new InvalidOperationException("Пользователь не аутентифицирован для получения ключа.");
+            var key = RandomNumberGenerator.GetBytes(32);
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+            var response = await http.PostAsJsonAsync(App.SupabaseBaseUrl + "/functions/v1/save-client-key", new { clientKeyBase64 = Convert.ToBase64String(key) });
+            response.EnsureSuccessStatusCode();
+            Current.ProtectedClientKey = Convert.ToBase64String(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+            Save();
+            return key;
         }
     }
 

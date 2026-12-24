@@ -1,3 +1,4 @@
+using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
 using Xunit;
 
@@ -30,5 +31,49 @@ public class AnonymizationTests
         var result = AnonymizationService.ReplaceTags("[PER: Анна] и [PER: Анна], [PER: Олег]", mapping);
 
         Assert.Equal("[PERSON_1] и [PERSON_1], [PERSON_2]", result);
+    }
+
+    [Fact]
+    public void Question_uses_the_aliases_of_the_session()
+    {
+        var mapping = AnonymizationService.Mapping.FromAliases(new Dictionary<string, string> { ["PERSON_1"] = "Иван Петров", ["PERSON_2"] = "Анна" });
+
+        Assert.Equal("Что [PERSON_1] говорил про [PERSON_2]?", AnonymizationService.ReplaceKnown("Что иван петров говорил про Анна?", mapping));
+        Assert.Equal("[PERSON_3]", AnonymizationService.ReplaceTags("[PER: Олег]", mapping));
+    }
+
+    [Fact]
+    public void Lost_line_stops_the_upload()
+    {
+        List<SpeakerSegment> segments = [new() { Speaker = "client", Text = "a" }, new() { Speaker = "therapist", Text = "b" }];
+
+        Assert.Equal(["x", "y"], AnonymizationService.SplitByLine("x\ny", segments).Select(s => s.Text));
+        Assert.Throws<InvalidOperationException>(() => AnonymizationService.SplitByLine("x", segments));
+    }
+
+    [Fact]
+    public void Corrected_lines_return_to_their_segments_or_not_at_all()
+    {
+        List<SpeakerSegment> segments =
+        [
+            new() { Speaker = "therapist", Text = "привет", Start = 0, End = 2 },
+            new() { Speaker = "client", Text = "нормально", Start = 3, End = 5 },
+        ];
+
+        var updated = UploadOrchestrator.TryApplyEnhancedTextToSegments("[0] therapist: Привет.\r\n[1] client: Нормально.", segments)!;
+
+        Assert.Equal([("Привет.", 0.0), ("Нормально.", 3.0)], updated.Select(s => (s.Text, s.Start)));
+        Assert.Null(UploadOrchestrator.TryApplyEnhancedTextToSegments("therapist: Привет, нормально.", segments));
+        Assert.Null(UploadOrchestrator.TryApplyEnhancedTextToSegments("client: Привет.\nclient: Нормально.", segments));
+    }
+
+    [Fact]
+    public void Pause_starts_a_new_segment()
+    {
+        List<WordTimestamp> words = [new() { word = "да", start = 1, end = 1.4 }, new() { word = "конечно", start = 1.5, end = 2 }, new() { word = "нет", start = 900, end = 901 }];
+
+        var segments = TranscriptionService.AggregateWordsToSegments(words, "client");
+
+        Assert.Equal(["да конечно", "нет"], segments.Select(s => s.Text));
     }
 }

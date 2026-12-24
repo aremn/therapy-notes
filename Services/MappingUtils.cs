@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 
 namespace AudioRecorderTrayApp.Services
 {
@@ -22,5 +24,9 @@ namespace AudioRecorderTrayApp.Services
 
             return result;
         }
+
+        /// <summary>Restores names inside a JSON document, whatever fields it has.</summary>
+        public static string ApplyReverseMappingToJson(string json, Dictionary<string, string>? aliasToOriginal) =>
+            ApplyReverseMapping(json, aliasToOriginal?.ToDictionary(pair => pair.Key, pair => JsonEncodedText.Encode(pair.Value).ToString()));
     }
 }

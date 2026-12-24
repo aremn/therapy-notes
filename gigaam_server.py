@@ -3,9 +3,10 @@ import os
 import sys
 import traceback
 import warnings
+import wave
 
+import numpy as np
 import torch
-import torchaudio
 from transformers import AutoModel, AutoProcessor
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -74,6 +75,7 @@ except Exception:
 
 MODEL_ID = "waveletdeboshir/gigaam-ctc-with-lm"
 MODEL_STRIDE_MS = 40
+SAMPLE_RATE = 16000
 CHUNK_SEC = 30.0
 CHUNK_OVERLAP_SEC = 0.5
 DECODE_BEAM_WIDTH = 16
@@ -91,168 +93,78 @@ def log_err(msg: str):
 
 
 def load_model():
-    device = torch.device("cpu")
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
-
-    log_err("Loading processor...")
-    processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True)
-
     log_err("Loading model...")
-    try:
-        model = AutoModel.from_pretrained(
-            MODEL_ID, trust_remote_code=True, torch_dtype=torch.float32
-        )
-        model.eval()
-        if next(model.parameters()).device.type != "cpu":
-            model = model.cpu()
-    except NotImplementedError as e:
-        if "meta tensor" in str(e):
-            log_err("Meta tensor detected, using to_empty() method...")
-            model = AutoModel.from_pretrained(
-                MODEL_ID, trust_remote_code=True, torch_dtype=torch.float32
-            )
-            model.eval()
-            model = model.to_empty(device=device)
-        else:
-            raise
+    processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True)
+    model = AutoModel.from_pretrained(MODEL_ID, trust_remote_code=True, torch_dtype=torch.float32)
+    model.eval()
+    log_err("Model loaded")
+    return torch.device("cpu"), processor, model
 
-    log_err(f"Model loaded on device: {next(model.parameters()).device}")
-    return device, processor, model
+
+def read_audio(path: str) -> torch.Tensor:
+    """Read a recording. The application converts every file to this format first."""
+    with wave.open(path, "rb") as file:
+        if (file.getframerate(), file.getnchannels(), file.getsampwidth()) != (SAMPLE_RATE, 1, 2):
+            raise ValueError("Expected 16-bit mono audio at 16 kHz")
+        samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16)
+    return torch.from_numpy(samples.astype(np.float32) / 32768)
+
+
+def add_words(words: list[dict], offsets: list[dict], chunk_start: float) -> None:
+    """Append a chunk's words. Chunks overlap, so words that are already there are skipped."""
+    for item in offsets:
+        start = chunk_start + item["start_offset"] * MODEL_STRIDE_MS / 1000.0
+        end = chunk_start + item["end_offset"] * MODEL_STRIDE_MS / 1000.0
+        if words and start < words[-1]["end"] - 0.05:
+            continue
+        words.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})
 
 
 def transcribe_one(device, processor, model, audio_path: str, rid: str = None, progress_cb=None):
-    wav, sr = torchaudio.load(audio_path)
-    if sr != 16000:
-        wav = torchaudio.functional.resample(wav, sr, 16000)
-    if wav.dim() == 2 and wav.size(0) > 1:
-        wav_mono = wav[0]
+    wav_mono = read_audio(audio_path)
+    sr = SAMPLE_RATE
+    total_samples = len(wav_mono)
+
+    # Long recordings use a greedy search. Word times are kept in both modes: the dialogue of
+    # two tracks is put in order by them.
+    fast_mode = total_samples / sr >= FAST_THRESHOLD_SEC
+    if fast_mode:
+        chunk_samples, overlap_samples = int(FAST_CHUNK_SEC * sr), int(FAST_OVERLAP_SEC * sr)
+        search = {"beam_width": 1, "alpha": 0.0, "beta": 0.0}
     else:
-        wav_mono = wav.squeeze(0)
+        chunk_samples, overlap_samples = int(CHUNK_SEC * sr), int(CHUNK_OVERLAP_SEC * sr)
+        search = {"beam_width": DECODE_BEAM_WIDTH, "alpha": 0.5, "beta": 0.5}
 
-    total_samples = wav_mono.shape[-1]
-    sr = 16000
-    total_sec = total_samples / float(sr)
-    fast_mode = total_sec >= FAST_THRESHOLD_SEC
-    chunk_len = FAST_CHUNK_SEC if fast_mode else CHUNK_SEC
-    overlap_len = FAST_OVERLAP_SEC if fast_mode else CHUNK_OVERLAP_SEC
-
-    chunk_samples = int(chunk_len * sr)
-    overlap_samples = int(overlap_len * sr)
-    hop = max(1, chunk_samples - overlap_samples)
-
-    all_words = []
-    texts = []
-    last_end_abs = 0.0
-
+    words: list[dict] = []
+    starts = range(0, total_samples, chunk_samples - overlap_samples)
     with torch.no_grad():
-        chunk_idx = 0
-        total_chunks = max(1, (total_samples + hop - 1) // hop)
-        for start in range(0, total_samples, hop):
-            end = min(total_samples, start + chunk_samples)
-            chunk = wav_mono[start:end]
-            if chunk.numel() == 0:
-                continue
+        for index, start in enumerate(starts):
+            chunk = wav_mono[start : start + chunk_samples]
             inputs = processor(chunk, sampling_rate=sr, return_tensors="pt")
-            inputs = {k: v.to(device) if hasattr(v, "to") else v for k, v in inputs.items()}
-            out = model(**inputs)
-            logits = (
-                out.logits
-                if hasattr(out, "logits")
-                else (out[0] if isinstance(out, (list, tuple)) else out)
+            logits = model(**{name: value.to(device) for name, value in inputs.items()}).logits
+            outputs = processor.batch_decode(
+                logits=logits.cpu().numpy(), output_word_offsets=True, **search
             )
-
-            if fast_mode:
-                outputs = processor.batch_decode(
-                    logits=logits.detach().cpu().numpy(),
-                    beam_width=1,
-                    alpha=0.0,
-                    beta=0.0,
-                    output_word_offsets=False,
+            add_words(words, outputs.word_offsets[0], start / sr)
+            if progress_cb is not None:
+                progress_cb(
+                    {
+                        "id": rid,
+                        "event": "progress",
+                        "chunk_index": index,
+                        "total_chunks": len(starts),
+                        "start_sec": round(start / sr, 2),
+                        "end_sec": round((start + len(chunk)) / sr, 2),
+                        "text": outputs.text[0].strip(),
+                        "fast_mode": fast_mode,
+                    }
                 )
-                chunk_offset_sec = start / float(sr)
-                txt = outputs.text[0]
-                if txt:
-                    txt = txt.strip()
-                    texts.append(txt)
-                    all_words.append(
-                        {
-                            "word": txt,
-                            "start": round(chunk_offset_sec, 2),
-                            "end": round(chunk_offset_sec + (len(chunk) / float(sr)), 2),
-                        }
-                    )
-                if progress_cb is not None:
-                    try:
-                        progress_cb(
-                            {
-                                "id": rid,
-                                "event": "progress",
-                                "chunk_index": chunk_idx,
-                                "total_chunks": total_chunks,
-                                "start_sec": round(chunk_offset_sec, 2),
-                                "end_sec": round(chunk_offset_sec + (len(chunk) / float(sr)), 2),
-                                "text": txt or "",
-                                "fast_mode": True,
-                            }
-                        )
-                    except Exception:
-                        pass
-                del logits, outputs, inputs
-            else:
-                outputs = processor.batch_decode(
-                    logits=logits.detach().cpu().numpy(),
-                    beam_width=DECODE_BEAM_WIDTH,
-                    alpha=0.5,
-                    beta=0.5,
-                    output_word_offsets=True,
-                )
-                chunk_offset_sec = start / float(sr)
-                for d in outputs.word_offsets[0]:
-                    s = d["start_offset"] * MODEL_STRIDE_MS / 1000.0 + chunk_offset_sec
-                    e = d["end_offset"] * MODEL_STRIDE_MS / 1000.0 + chunk_offset_sec
-                    if s < last_end_abs - 0.05:
-                        continue
-                    all_words.append(
-                        {
-                            "word": d["word"],
-                            "start": round(s, 2),
-                            "end": round(e, 2),
-                        }
-                    )
-                    last_end_abs = max(last_end_abs, e)
 
-                txt = outputs.text[0]
-                if txt:
-                    texts.append(txt.strip())
-                if progress_cb is not None:
-                    try:
-                        progress_cb(
-                            {
-                                "id": rid,
-                                "event": "progress",
-                                "chunk_index": chunk_idx,
-                                "total_chunks": total_chunks,
-                                "start_sec": round(chunk_offset_sec, 2),
-                                "end_sec": round(
-                                    last_end_abs
-                                    if txt
-                                    else (chunk_offset_sec + (len(chunk) / float(sr))),
-                                    2,
-                                ),
-                                "text": txt or "",
-                                "fast_mode": False,
-                            }
-                        )
-                    except Exception:
-                        pass
-                del logits, outputs, inputs
-            chunk_idx += 1
-
-    full_text = " ".join(t for t in texts if t).strip()
     return {
         "success": True,
-        "transcription": full_text,
-        "word_timestamps": all_words,
+        "transcription": " ".join(word["word"] for word in words),
+        "word_timestamps": words,
     }
 
 

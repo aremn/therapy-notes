@@ -43,6 +43,7 @@ namespace AudioRecorderTrayApp
             _trayIcon = new NotifyIcon { Icon = _defaultIcon, Text = "Audio Recorder" };
             _trayIcon.MouseClick += TrayIcon_MouseClick;
             _recording.Changed += ShowRecordingState;
+            _recording.Interrupted += error => Dispatcher.InvokeAsync(() => OnRecordingInterrupted(error));
             ShowRecordingState();
             Loaded += MainWindow_Loaded;
         }
@@ -178,6 +179,17 @@ namespace AudioRecorderTrayApp
                 Logger.Error($"Recording was not processed: {ex}");
                 new NotificationWindow($"Ошибка обработки: {ex.Message}").Show();
             }
+        }
+
+        private async Task OnRecordingInterrupted(Exception error)
+        {
+            if (!_recording.IsRecording)
+                return;
+            var saving = StopRecordingAsync();
+            System.Windows.MessageBox.Show(
+                $"Запись прервана: {error.Message}\n\nЗаписанная часть сохраняется. Проверьте микрофон и место на диске и начните запись снова.",
+                "Запись остановлена", MessageBoxButton.OK, MessageBoxImage.Warning);
+            await saving;
         }
 
         private static void CopyToClipboard(string text)
@@ -361,7 +373,7 @@ namespace AudioRecorderTrayApp
 
         private void AllSessionsButton_Click(object sender, RoutedEventArgs e) => ShowInMainArea(new SessionsCalendarView());
 
-        private void ShowInMainArea(object view)
+        internal void ShowInMainArea(object view)
         {
             ReportContentControl.Content = view;
             PlaceholderView.Visibility = Visibility.Collapsed;

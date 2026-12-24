@@ -13,6 +13,8 @@ namespace AudioRecorderTrayApp.Services
 
     public interface IRecorder : IDisposable
     {
+        /// <summary>Raised once, on any thread, when a device or the disk fails during a recording.</summary>
+        event Action<Exception>? Interrupted;
         Task StartAsync();
         Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync();
     }
@@ -30,6 +32,9 @@ namespace AudioRecorderTrayApp.Services
         private bool _switching;
 
         public event Action? Changed;
+
+        /// <summary>The recording can no longer continue. Stop it to keep what was recorded.</summary>
+        public event Action<Exception>? Interrupted;
         public RecordingStatus Status { get; private set; }
         public bool IsRecording => _recorder != null;
 
@@ -40,6 +45,7 @@ namespace AudioRecorderTrayApp.Services
                 return;
             _switching = true;
             var recorder = createRecorder();
+            recorder.Interrupted += error => Interrupted?.Invoke(error);
             try
             {
                 await recorder.StartAsync();

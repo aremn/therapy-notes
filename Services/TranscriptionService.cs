@@ -86,7 +86,7 @@ namespace AudioRecorderTrayApp.Services
             }
         }
 
-        private static List<SpeakerSegment> AggregateWordsToSegments(List<WordTimestamp> words, string speakerLabel, double maxGapSeconds = 1.0)
+        internal static List<SpeakerSegment> AggregateWordsToSegments(List<WordTimestamp> words, string speakerLabel, double maxGapSeconds = 1.0)
         {
             if (words == null || !words.Any())
                 return new List<SpeakerSegment>();

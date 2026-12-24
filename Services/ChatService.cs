@@ -19,6 +19,7 @@ namespace AudioRecorderTrayApp.Services
             public string? error { get; set; }
         }
 
+        /// <summary>Asks about a session. Names in the question leave this computer as aliases, and the answer gets them back.</summary>
         public static async Task<string?> AskAboutAnalysisAsync(string sessionId, string question)
         {
             if (App.Supabase.Auth.CurrentSession?.AccessToken == null)
@@ -26,6 +27,15 @@ namespace AudioRecorderTrayApp.Services
                 throw new InvalidOperationException("Пользователь не авторизован.");
             }
 
+            var aliases = MappingStore.Load(sessionId) ?? new Dictionary<string, string>();
+            var mapping = AnonymizationService.Mapping.FromAliases(aliases);
+            question = AnonymizationService.ReplaceKnown(question, mapping);
+            question = await AnonymizationService.ApplyNatashaAndBuildMappingAsync(question, mapping);
+            var known = aliases.Count;
+            foreach (var (original, alias) in mapping.Map)
+                aliases.TryAdd(alias, original);
+            if (aliases.Count > known)
+                MappingStore.Save(sessionId, aliases);
             var edgeFunctionUrl = App.SupabaseBaseUrl + "/functions/v1/query-analysis-report";
             var request = new HttpRequestMessage(HttpMethod.Post, edgeFunctionUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", App.Supabase.Auth.CurrentSession.AccessToken);
@@ -43,7 +53,7 @@ namespace AudioRecorderTrayApp.Services
                 throw new Exception($"Ошибка от ассистента: {responseBody.error}");
             }
 
-            return responseBody?.answer;
+            return responseBody?.answer is { } answer ? MappingUtils.ApplyReverseMapping(answer, aliases) : null;
         }
     }
 }

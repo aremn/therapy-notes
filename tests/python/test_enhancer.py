@@ -1,0 +1,35 @@
+from types import SimpleNamespace
+
+import pytest
+
+import enhancer
+
+LINES = ["therapist: привет [PERSON_1] как дела", "client: работаю в [ORG_1]"]
+
+
+def client(answer):
+    def generate_content(**_):
+        return SimpleNamespace(parsed=answer)
+
+    return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+
+def test_corrected_lines_are_returned():
+    answer = ["therapist: Привет, [PERSON_1], как дела?", "client: Работаю в [ORG_1]."]
+    assert enhancer.enhance(client(answer), LINES) == answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        LINES[:1],
+        ["therapist: Привет, Анна, как дела?", LINES[1]],
+        [LINES[0], "client: Работаю в [ORG_1] с [PERSON_1]"],
+        [LINES[0], "therapist: Работаю в [ORG_1]"],
+    ],
+)
+def test_changed_structure_is_rejected_without_quoting_the_dialogue(answer):
+    with pytest.raises(enhancer.EnhancementError) as error:
+        enhancer.enhance(client(answer), LINES)
+    assert not any(word in str(error.value) for word in ("Привет", "Работаю", "Анна"))

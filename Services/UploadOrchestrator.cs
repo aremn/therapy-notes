@@ -32,7 +32,23 @@ namespace AudioRecorderTrayApp.Services
                 if (s.End > lastEnd)
                     lastEnd = s.End;
             var duration = audio.DurationSeconds > 0 ? audio.DurationSeconds : (int)Math.Round(lastEnd);
-            return SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
+            var output = SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
+            // The transcript is saved. After an earlier failure the recording stays, so the session is not lost.
+            DeleteRecording(audio.MicPath);
+            DeleteRecording(audio.SystemPath);
+            return output;
+        }
+
+        private static void DeleteRecording(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Error($"The recording {path} was not deleted: {ex.Message}");
+            }
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)
@@ -139,151 +155,25 @@ namespace AudioRecorderTrayApp.Services
             }
         }
 
-        public static List<SpeakerSegment>? TryApplyEnhancedTextToSegments(string enhancedText, List<SpeakerSegment> originalSegments)
+        /// <summary>
+        /// Puts corrected lines back into the segments they came from.
+        /// Returns null if the lines do not match, because a guess would move words to another speaker or time.
+        /// </summary>
+        public static List<SpeakerSegment>? TryApplyEnhancedTextToSegments(string enhancedText, List<SpeakerSegment> segments)
         {
-            if (string.IsNullOrWhiteSpace(enhancedText) || originalSegments == null || originalSegments.Count == 0)
+            var lines = DialogueFormatter.RemoveLineNumbers(enhancedText).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lines.Length != segments.Count)
                 return null;
-            var cleaned = DialogueFormatter.RemoveLineNumbers(enhancedText);
-            var rawLines = cleaned.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
-            if (rawLines.Count == 0)
-                return null;
-            var parsed = new List<(string role, string content)>();
-            foreach (var raw in rawLines)
+            var updated = new List<SpeakerSegment>(segments.Count);
+            foreach (var (line, segment) in lines.Zip(segments))
             {
-                var lower = raw.ToLowerInvariant();
-                string? role = null;
-                string content = raw;
-                if (lower.StartsWith("therapist:") || lower.StartsWith("терапевт:"))
-                {
-                    role = "therapist";
-                    content = raw.Substring(raw.IndexOf(':') + 1).Trim();
-                }
-                else if (lower.StartsWith("client:") || lower.StartsWith("клиент:"))
-                {
-                    role = "client";
-                    content = raw.Substring(raw.IndexOf(':') + 1).Trim();
-                }
-                else
-                {
-                    continue;
-                }
-
-                if (content.Length >= 2 && ((content.StartsWith("\"") && content.EndsWith("\"")) || (content.StartsWith("“") && content.EndsWith("”"))))
-                {
-                    content = content.Substring(1, content.Length - 2).Trim();
-                }
-
-                parsed.Add((role, content));
+                var prefix = segment.Speaker + ":";
+                if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                updated.Add(new SpeakerSegment { Speaker = segment.Speaker, Start = segment.Start, End = segment.End, Text = line[prefix.Length..].Trim() });
             }
 
-            if (parsed.Count == 0)
-                return null;
-            var therapistIdx = originalSegments.Select((s, i) => (s, i)).Where(x => string.Equals(x.s.Speaker, "therapist", StringComparison.OrdinalIgnoreCase)).Select(x => x.i).ToList();
-            var clientIdx = originalSegments.Select((s, i) => (s, i)).Where(x => string.Equals(x.s.Speaker, "client", StringComparison.OrdinalIgnoreCase)).Select(x => x.i).ToList();
-            var fastUpdated = originalSegments.Select(s => new SpeakerSegment { Speaker = s.Speaker, Start = s.Start, End = s.End, Text = s.Text }).ToList();
-            bool canFastMap = parsed.Count <= originalSegments.Count;
-            if (canFastMap)
-            {
-                int tPtr = 0, cPtr = 0, anyPtr = 0;
-                foreach (var(role, content)in parsed)
-                {
-                    if (role == "therapist" && tPtr < therapistIdx.Count)
-                    {
-                        var idx = therapistIdx[tPtr++];
-                        fastUpdated[idx].Speaker = "therapist";
-                        fastUpdated[idx].Text = content;
-                    }
-                    else if (role == "client" && cPtr < clientIdx.Count)
-                    {
-                        var idx = clientIdx[cPtr++];
-                        fastUpdated[idx].Speaker = "client";
-                        fastUpdated[idx].Text = content;
-                    }
-                    else if (anyPtr < fastUpdated.Count)
-                    {
-                        var idx = anyPtr++;
-                        fastUpdated[idx].Speaker = role;
-                        fastUpdated[idx].Text = content;
-                    }
-                    else
-                    {
-                        canFastMap = false;
-                        break;
-                    }
-                }
-            }
-
-            if (canFastMap)
-                return fastUpdated;
-            var assigned = new Dictionary<int, List<(string role, string content)>>();
-            bool hasTherapistInOrig = therapistIdx.Count > 0;
-            bool hasClientInOrig = clientIdx.Count > 0;
-            var allIdx = Enumerable.Range(0, originalSegments.Count).ToList();
-            int tP = 0, cP = 0, aP = 0;
-            foreach (var(role, content)in parsed)
-            {
-                int container;
-                if (role == "therapist" && hasTherapistInOrig)
-                {
-                    container = tP < therapistIdx.Count ? therapistIdx[tP++] : therapistIdx[^1];
-                }
-                else if (role == "client" && hasClientInOrig)
-                {
-                    container = cP < clientIdx.Count ? clientIdx[cP++] : clientIdx[^1];
-                }
-                else
-                {
-                    container = aP < allIdx.Count ? allIdx[aP++] : allIdx[^1];
-                }
-
-                if (!assigned.TryGetValue(container, out var list))
-                {
-                    list = new List<(string role, string content)>();
-                    assigned[container] = list;
-                }
-
-                list.Add((role, content));
-            }
-
-            var result = new List<SpeakerSegment>(parsed.Count);
-            for (int i = 0; i < originalSegments.Count; i++)
-            {
-                if (!assigned.TryGetValue(i, out var lines) || lines.Count == 0)
-                    continue;
-                var src = originalSegments[i];
-                var start = src.Start;
-                var end = src.End;
-                var duration = Math.Max(0, end - start);
-                var lengths = lines.Select(l => Math.Max(1, l.content.Length)).ToArray();
-                double total = lengths.Sum();
-                if (duration > 0 && total > 0)
-                {
-                    double cursor = start;
-                    for (int k = 0; k < lines.Count; k++)
-                    {
-                        var(role, content) = lines[k];
-                        var slice = duration * (lengths[k] / total);
-                        var seg = new SpeakerSegment
-                        {
-                            Speaker = role,
-                            Start = cursor,
-                            End = (k == lines.Count - 1) ? end : cursor + slice,
-                            Text = content
-                        };
-                        result.Add(seg);
-                        cursor = seg.End;
-                    }
-                }
-                else
-                {
-                    foreach (var(role, content)in lines)
-                    {
-                        result.Add(new SpeakerSegment { Speaker = role, Start = start, End = end, Text = content });
-                    }
-                }
-            }
-
-            return result.Count > 0 ? result : null;
+            return updated;
         }
     }
 }

@@ -158,7 +158,7 @@ namespace AudioRecorderTrayApp
             try
             {
                 var errorMessage = $"Критическая ошибка ({context}):\n\n{ex?.ToString() ?? "Неизвестная ошибка."}";
-                Debug.WriteLine($"ShowFatalError: {errorMessage}");
+                Services.Logger.Error(errorMessage);
                 try
                 {
                     System.Windows.MessageBox.Show(errorMessage, "Критическая ошибка приложения", MessageBoxButton.OK, MessageBoxImage.Error);

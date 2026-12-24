@@ -1,26 +1,60 @@
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.IO;
+using System.Windows.Threading;
 using AudioRecorderTrayApp;
 using Xunit;
 
 public class MainWindowTests
 {
     [Fact]
-    public void Main_window_can_be_created()
+    public void Main_window_shows_a_report() => OnInterfaceThread(() =>
+    {
+        CreateApplication().InitializeComponent();
+        var window = new MainWindow();
+        Assert.Equal("Готов к записи", ((TextBlock)window.FindName("RecordingStatusText")).Text);
+
+        var demo = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo-dialogue.txt"));
+        var report = JsonSerializer.Deserialize<AnalysisReport>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo-report.json")))!;
+        var view = new SessionReportView("demo", demo);
+        view.BindReport(report);
+        window.ShowInMainArea(view);
+        if (Environment.GetEnvironmentVariable("SCREENSHOT") is { } path)
+        {
+            var content = (FrameworkElement)window.Content;
+            window.Content = null;
+            Save(content, path);
+        }
+    });
+
+    [Theory]
+    [InlineData(65, "01:05")]
+    [InlineData(3725, "1:02:05")]
+    public void Time_continues_after_an_hour(double seconds, string expected) =>
+        Assert.Equal(expected, SessionReportView.FormatTime(seconds));
+
+    // The constructor queues the real start, which needs a server and a login.
+    private static App CreateApplication()
+    {
+        var hooks = Dispatcher.CurrentDispatcher.Hooks;
+        DispatcherHookEventHandler cancel = (_, e) => e.Operation.Abort();
+        hooks.OperationPosted += cancel;
+        var app = new App();
+        hooks.OperationPosted -= cancel;
+        return app;
+    }
+
+    private static void OnInterfaceThread(Action action)
     {
         Exception? error = null;
         var thread = new Thread(() =>
         {
             try
             {
-                new App().InitializeComponent();
-                var window = new MainWindow();
-                Assert.Equal("Готов к записи", ((TextBlock)window.FindName("RecordingStatusText")).Text);
-                if (Environment.GetEnvironmentVariable("SCREENSHOT") is { } path)
-                    Save((FrameworkElement)window.Content, path);
+                action();
             }
             catch (Exception ex)
             {
@@ -35,10 +69,17 @@ public class MainWindowTests
 
     private static void Save(FrameworkElement content, string path)
     {
-        content.Measure(new Size(1280, 720));
-        content.Arrange(new Rect(0, 0, 1280, 720));
-        content.UpdateLayout();
-        var bitmap = new RenderTargetBitmap(1280, 720, 96, 96, PixelFormats.Pbgra32);
+        var size = new Size(1440, 900);
+        // The chart draws only inside a window.
+        var window = new Window
+        {
+            Content = content, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Width = size.Width, Height = size.Height,
+            Left = -10000, ShowActivated = false, ShowInTaskbar = false
+        };
+        window.Show();
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+        var bitmap = new RenderTargetBitmap(1440, 900, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(content);
         var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } };
         using var file = File.Create(path);

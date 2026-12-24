@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -14,6 +15,9 @@ namespace AudioRecorderTrayApp.Services
         private WaveFileWriter? _micWriter;
         private WaveFileWriter? _loopWriter;
         private readonly Stopwatch _sw = new();
+        private int _interrupted;
+        private readonly TaskCompletionSource _micStopped = new(), _loopbackStopped = new();
+        public event Action<Exception>? Interrupted;
         public string? MicPath { get; private set; }
         public string? SystemPath { get; private set; }
 
@@ -40,7 +44,7 @@ namespace AudioRecorderTrayApp.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[DualTrackRecorder] Failed to get mic device: {ex}");
+                Logger.Warn($"The selected microphone is not available, using the default one: {ex.Message}");
             }
 
             _mic = micDevice != null ? new WasapiCapture(micDevice) : new WasapiCapture();
@@ -48,53 +52,43 @@ namespace AudioRecorderTrayApp.Services
             _micWriter = new WaveFileWriter(MicPath!, _mic.WaveFormat);
             _loopWriter = new WaveFileWriter(SystemPath!, _loopback.WaveFormat);
             Logger.Info($"Formats: mic={_mic.WaveFormat}, loop={_loopback.WaveFormat}");
-            _mic.DataAvailable += (s, a) =>
+            _mic.DataAvailable += (_, a) => Write(_micWriter, a);
+            _loopback.DataAvailable += (_, a) => Write(_loopWriter, a);
+            _mic.RecordingStopped += (_, a) =>
             {
-                try
-                {
-                    _micWriter?.Write(a.Buffer, 0, a.BytesRecorded);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[DualTrackRecorder] mic write err: {ex.Message}");
-                }
+                _micStopped.TrySetResult();
+                Interrupt(a.Exception);
             };
-            _loopback.DataAvailable += (s, a) =>
+            _loopback.RecordingStopped += (_, a) =>
             {
-                try
-                {
-                    _loopWriter?.Write(a.Buffer, 0, a.BytesRecorded);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[DualTrackRecorder] loop write err: {ex.Message}");
-                }
-            };
-            _mic.RecordingStopped += (s, a) =>
-            {
-                try
-                {
-                    _micWriter?.Flush();
-                }
-                catch
-                {
-                }
-            };
-            _loopback.RecordingStopped += (s, a) =>
-            {
-                try
-                {
-                    _loopWriter?.Flush();
-                }
-                catch
-                {
-                }
+                _loopbackStopped.TrySetResult();
+                Interrupt(a.Exception);
             };
             _mic.StartRecording();
             _loopback.StartRecording();
             _sw.Restart();
             Logger.Info("DualTrackRecorder.Started");
             await Task.CompletedTask;
+        }
+
+        private void Write(WaveFileWriter? writer, WaveInEventArgs audio)
+        {
+            try
+            {
+                writer?.Write(audio.Buffer, 0, audio.BytesRecorded);
+            }
+            catch (Exception ex)
+            {
+                Interrupt(ex);
+            }
+        }
+
+        private void Interrupt(Exception? error)
+        {
+            if (error == null || Interlocked.Exchange(ref _interrupted, 1) == 1)
+                return;
+            Logger.Error($"Recording was interrupted: {error}");
+            Interrupted?.Invoke(error);
         }
 
         public async Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync()
@@ -119,7 +113,8 @@ namespace AudioRecorderTrayApp.Services
             }
 
             _sw.Stop();
-            await Task.Delay(200);
+            // The last buffers arrive before these events. A device that failed may never send one.
+            await Task.WhenAny(Task.WhenAll(_micStopped.Task, _loopbackStopped.Task), Task.Delay(TimeSpan.FromSeconds(2)));
             DisposeWriters();
             DisposeCaptures();
             var duration = (int)Math.Round(_sw.Elapsed.TotalSeconds);
@@ -129,46 +124,31 @@ namespace AudioRecorderTrayApp.Services
 
         private void DisposeWriters()
         {
-            try
-            {
-                _micWriter?.Dispose();
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                _loopWriter?.Dispose();
-            }
-            catch
-            {
-            }
-
+            Close(_micWriter);
+            Close(_loopWriter);
             _micWriter = null;
             _loopWriter = null;
         }
 
         private void DisposeCaptures()
         {
-            try
-            {
-                _mic?.Dispose();
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                _loopback?.Dispose();
-            }
-            catch
-            {
-            }
-
+            Close(_mic);
+            Close(_loopback);
             _mic = null;
             _loopback = null;
+        }
+
+        // A device that failed must not prevent the other track from being closed and saved.
+        private static void Close(IDisposable? resource)
+        {
+            try
+            {
+                resource?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"{resource!.GetType().Name} was not closed: {ex}");
+            }
         }
 
         public void Dispose()

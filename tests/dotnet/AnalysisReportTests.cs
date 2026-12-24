@@ -17,4 +17,16 @@ public class AnalysisReportTests
 
         Assert.Equal(expected, report!.SpeechBalanceRatio);
     }
+
+    [Fact]
+    public void Report_shows_names_instead_of_aliases()
+    {
+        const string json = """{"summary": "Ссора с [PERSON_1] и [PERSON_10].", "client_analysis": {"modes": ["Страх перед [PERSON_1]"]}}""";
+        var names = new Dictionary<string, string> { ["PERSON_1"] = "Иван \"Ваня\" Петров", ["PERSON_10"] = "Анна" };
+
+        var report = SessionReportView.ParseReport(json, names)!;
+
+        Assert.Equal("Ссора с Иван \"Ваня\" Петров и Анна.", report.Summary);
+        Assert.Equal(["Страх перед Иван \"Ваня\" Петров"], report.ClientAnalysis!.Modes);
+    }
 }

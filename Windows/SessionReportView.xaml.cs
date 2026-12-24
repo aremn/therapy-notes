@@ -196,13 +196,14 @@ namespace AudioRecorderTrayApp
                 {
                     Dispatcher.Invoke(() =>
                     {
+                        var aliases = MappingStore.Load(_sessionId);
                         _chatHistory.Clear(); 
                         foreach (var msg in response.Models)
                         {
                             _chatHistory.Add(new ChatMessage
                             {
                                 Author = msg.Role == "user" ? "Вы" : "Ассистент",
-                                Text = msg.Content,
+                                Text = MappingUtils.ApplyReverseMapping(msg.Content, aliases),
                                 Alignment = msg.Role == "user"
                                     ? System.Windows.HorizontalAlignment.Right
                                     : System.Windows.HorizontalAlignment.Left
@@ -255,9 +256,7 @@ namespace AudioRecorderTrayApp
                 using var doc = JsonDocument.Parse(jsonFromCache);
                 if (doc.RootElement.TryGetProperty("success", out _)) return null;
 
-                var opts1 = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                opts1.Converters.Add(new FlexibleStringListConverter());
-                return System.Text.Json.JsonSerializer.Deserialize<AnalysisReport>(jsonFromCache, opts1);
+                return ParseReport(jsonFromCache, MappingStore.Load(sessionId));
             }
             catch (Exception ex)
             {
@@ -293,9 +292,7 @@ namespace AudioRecorderTrayApp
                     string rawJsonFromDb = response.AnalysisReportJson?.ToString(Newtonsoft.Json.Formatting.None) ?? string.Empty;
 
 
-                    var opts2 = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    opts2.Converters.Add(new FlexibleStringListConverter());
-                    var report = System.Text.Json.JsonSerializer.Deserialize<AnalysisReport>(rawJsonFromDb, opts2);
+                    var report = ParseReport(rawJsonFromDb, MappingStore.Load(sessionId));
 
                     if (report != null)
                     {
@@ -318,7 +315,14 @@ namespace AudioRecorderTrayApp
 
 
 
-        private void BindReport(AnalysisReport report)
+        /// <summary>Reads a report and puts the names back. The saved copy keeps the aliases.</summary>
+        internal static AnalysisReport? ParseReport(string json, Dictionary<string, string>? aliasToOriginal)
+        {
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new FlexibleStringListConverter() } };
+            return System.Text.Json.JsonSerializer.Deserialize<AnalysisReport>(MappingUtils.ApplyReverseMappingToJson(json, aliasToOriginal), options);
+        }
+
+        internal void BindReport(AnalysisReport report)
         {
             BindSummary(report.Summary ?? string.Empty);
             BindKeyTopics(report.KeyTopicsWithTimestamps ?? new List<KeyTopic>());
@@ -731,6 +735,12 @@ namespace AudioRecorderTrayApp
 
 
 
+        internal static string FormatTime(double seconds)
+        {
+            var time = TimeSpan.FromSeconds(seconds);
+            return time.ToString(time.TotalHours >= 1 ? @"h\:mm\:ss" : @"mm\:ss");
+        }
+
         private void FillTranscript(string text)
         {
             if (TranscriptPanel == null) return;
@@ -758,7 +768,7 @@ namespace AudioRecorderTrayApp
 
                     var header = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2) };
                     var startSec = double.IsNaN(s.Start) || s.Start < 0 ? 0 : s.Start;
-                    var tsText = new TextBlock { Text = $"[{TimeSpan.FromSeconds(Math.Max(0, startSec)):mm\\:ss}]", FontSize = 11, FontWeight = System.Windows.FontWeights.SemiBold, Margin = new Thickness(0, 0, 6, 0) };
+                    var tsText = new TextBlock { Text = $"[{FormatTime(startSec)}]", FontSize = 11, FontWeight = System.Windows.FontWeights.SemiBold, Margin = new Thickness(0, 0, 6, 0) };
                     var icon = new PackIcon { Kind = isTherapistSeg ? PackIconKind.AccountTie : PackIconKind.Account, Width = 12, Height = 12, Margin = new Thickness(0, 0, 4, 0) };
                     var roleText = new TextBlock { Text = (isTherapistSeg ? "Терапевт" : "Клиент"), FontSize = 11, FontWeight = System.Windows.FontWeights.SemiBold };
 

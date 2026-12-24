@@ -56,7 +56,7 @@ namespace AudioRecorderTrayApp
                         var map = MappingStore.Load(id);
                         if (map != null)
                         {
-                            OutputBox.Text = ApplyReverseMapping(cleanText, map);
+                            OutputBox.Text = MappingUtils.ApplyReverseMapping(cleanText, map);
                             MapStatus.Text = $"mapping: {map.Count}";
                         }
                         else
@@ -94,23 +94,6 @@ namespace AudioRecorderTrayApp
         private void ApplyMapCheck_Changed(object sender, RoutedEventArgs e)
         {
             Load_Click(sender, e);
-        }
-
-        private static string ApplyReverseMapping(string text, System.Collections.Generic.Dictionary<string, string> aliasToOriginal)
-        {
-            if (string.IsNullOrEmpty(text) || aliasToOriginal == null || aliasToOriginal.Count == 0)
-                return text;
-            var ordered = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>(aliasToOriginal);
-            ordered.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
-            var result = text;
-            foreach (var kv in ordered)
-            {
-                var alias = kv.Key;
-                var original = kv.Value ?? string.Empty;
-                result = result.Replace("[" + alias + "]", original);
-            }
-
-            return result;
         }
     }
 }

@@ -4,6 +4,10 @@ Windows application that turns a therapy session into a structured report. Speec
 
 Used in production by psychotherapists. An hour of audio is processed in about four minutes. This is a cleaned copy with no session data, credentials or server code.
 
+![Session report](docs/report.png)
+
+*An invented session. The window is rendered by a [test](tests/dotnet/MainWindowTests.cs).*
+
 ## Data flow
 
 ```mermaid
@@ -20,9 +24,11 @@ flowchart LR
 ```
 
 - **Two audio tracks.** The therapist and the client are recorded separately, so speakers are known without diarization.
-- **Reversible redaction.** Names, organizations, places, emails, phones, links, dates and addresses become aliases such as `[PERSON_1]`. One value keeps one alias through the session, and the map stays on the computer.
-- **Fails closed.** If redaction fails, processing stops and nothing is uploaded.
-- **A recording is never lost silently.** One controller owns the recording. The session stays with the client who was selected at the start, and progress of an earlier session cannot hide that recording is on.
+- **Reversible redaction.** Names, organizations, places, emails, phones, links, dates and addresses become aliases such as `[PERSON_1]`. One value keeps one alias through the session, and the map stays on the computer. Questions to the assistant are redacted the same way, and names return only in the window.
+- **Fails closed.** If redaction fails or returns a different number of lines, processing stops and nothing is uploaded.
+- **A recording is never lost silently.** One controller owns the recording. The session stays with the client who was selected at the start, and progress of an earlier session cannot hide that recording is on. If a microphone is unplugged or the disk is full, recording stops with a warning and the part before it is kept.
+- **Audio does not pile up.** The two tracks are deleted once the transcript is saved. After a failure they stay in the application folder.
+- **The language model may only fix spelling.** If it changes the number of lines, a speaker or an alias, its text is discarded.
 - **Local files are replaced in one step.** A crash during a save leaves the old file, and an unreadable session list stops the save and is never overwritten.
 - **Logs hold no session text.** They record sizes, timings and errors only.
 
@@ -30,7 +36,7 @@ WPF on .NET 9, NAudio, SQLite, GigaAM, Natasha and Supabase.
 
 ## Build
 
-Requires Windows, the .NET 9 SDK and Python 3.11.
+Requires Windows, the .NET 9 SDK, Python 3.11 and a C++ compiler with CMake, which `kenlm` needs for the speech model's language model.
 
 ```powershell
 python -m venv .venv

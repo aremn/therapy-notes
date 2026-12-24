@@ -66,6 +66,7 @@ CONFIG_DIR = os.environ.get("NATASHA_CONFIG_DIR")
 
 
 def dbg(msg: str):
+    """Print a diagnostic. The application logs it, so it must never contain the text."""
     if VERBOSE:
         try:
             sys.stderr.write(f"[natasha_redact] {msg}\n")
@@ -112,9 +113,9 @@ class FixedUltimateAnonymizer:
         self.matcher = Matcher(self.nlp.vocab)
 
         compound_pattern_dot = [
-            {"TEXT": {"REGEX": r"^(Яндекс|Mail|VK|Сбер)$"}, "OP": "?"},
+            {"TEXT": {"REGEX": r"^(Яндекс|Mail|VK|Сбер)$"}},
             {"TEXT": {"REGEX": r"^[\.\-]$"}},
-            {"TEXT": {"REGEX": r"^(Дзен|ru|Group|Банк|Маркет)$"}, "OP": "?"},
+            {"TEXT": {"REGEX": r"^(Дзен|ru|Group|Банк|Маркет)$"}},
         ]
 
         compound_pattern_org_loc = [
@@ -308,7 +309,9 @@ class FixedUltimateAnonymizer:
             "PHONE": r"\+?\d{1,3}?[-\s.]?\(?\d{3}\)?[-\s.]?\d{3}[-\s.]?\d{2}[-\s.]?\d{2}",
             "URL": r'https?://[^\s"\'<>]+',
             "DATE": r"\b\d{1,2}\s+(?:январ[яь]|феврал[яь]|марта?|апрел[яь]|ма[яй]|июн[яь]|июл[яь]|августа?|сентябр[яь]|октябр[яь]|ноябр[яь]|декабр[яь])\s+\d{4}\b",
-            "ADDRESS": r"\b(?:улица|ул|проспект|пр-т|площадь|пл|переулок|пер|шоссе|ш)\.?\s+[а-яёА-ЯЁ\d\s-]+(?:,?(\s+дом|\s+д\.?))?\s+\d+[/\w-]*",
+            # A street name of one to three words and a house number.
+            "ADDRESS": r"\b(?:улица|ул|проспект|пр-т|площадь|пл|переулок|пер|шоссе|ш)\b\.?"
+            r"(?:[ \t]+[а-яё\d-]+){1,3}?,?(?:[ \t]+(?:дом|д\.?))?[ \t]+\d+[/\w-]*",
         }
 
         for label, pattern in patterns.items():
@@ -330,7 +333,7 @@ class FixedUltimateAnonymizer:
         return entities
 
     def get_entities_from_natasha(self, text: str) -> list[dict[str, Any]]:
-        dbg(f"Processing real text: '{text[:100]}...' (len={len(text)})")
+        dbg(f"Text length: {len(text)}")
 
         doc = Doc(text)
         doc.segment(self.segmenter)
@@ -343,7 +346,6 @@ class FixedUltimateAnonymizer:
         entities = []
 
         for span in doc.spans:
-            dbg(f"Raw span: '{span.text}' ({span.type}) at {span.start}-{span.stop}")
             if span.type in ["PER", "ORG", "LOC"]:
                 entities.append(
                     {
@@ -354,7 +356,6 @@ class FixedUltimateAnonymizer:
                         "source": "natasha",
                     }
                 )
-                dbg(f"Natasha found: '{span.text}' ({span.type}) at {span.start}-{span.stop}")
 
         return entities
 
@@ -377,9 +378,6 @@ class FixedUltimateAnonymizer:
                         "source": "spacy",
                     }
                 )
-                dbg(
-                    f"spaCy found: '{ent.text}' ({ent.label_} -> {label}) at {ent.start_char}-{ent.end_char}"
-                )
 
         return entities
 
@@ -399,7 +397,7 @@ class FixedUltimateAnonymizer:
         if not known_parts:
             return []
 
-        dbg(f"Known person parts for second pass: {list(known_parts.keys())}")
+        dbg(f"Known person parts for second pass: {len(known_parts)}")
         new_entities = []
         covered_ranges = [(e["start"], e["end"]) for e in existing_entities]
         for match in re.finditer(r"\b[а-яёА-ЯЁ-]+\b", text):
@@ -416,7 +414,6 @@ class FixedUltimateAnonymizer:
                 is_after_punctuation = prev_char in ".!?"
 
                 if is_not_capitalized and is_not_start_of_text and not is_after_punctuation:
-                    dbg(f"Skipping potential person part '{word}' due to lowercase.")
                     continue
 
                 canonical_key = known_parts[lemma]
@@ -432,7 +429,6 @@ class FixedUltimateAnonymizer:
                         "entity_id": entity_id,
                     }
                 )
-                dbg(f"Found known person part: '{word}' -> lemma '{lemma}'")
         return new_entities
 
     def get_fallback_persons(
@@ -453,7 +449,6 @@ class FixedUltimateAnonymizer:
                         "source": "fallback_per_context",
                     }
                 )
-                dbg(f"Fallback PER (context): '{m.group(1)}' at {m.start(1)}-{m.end(1)}")
 
         if FALLBACK_PER_NAMES:
             pattern_zovut = re.compile(
@@ -481,9 +476,12 @@ class FixedUltimateAnonymizer:
         }
         return label_mapping.get(label, label)
 
-    def merge_entities(self, *entity_lists) -> list[dict[str, Any]]:
-        all_entities = []
+    def merge_entities(self, text: str, *entity_lists) -> list[dict[str, Any]]:
+        """Join overlapping entities, so that no part of any of them stays in the text.
 
+        The label comes from the most reliable source. A tag never crosses a line: lines belong
+        to different speakers, and the caller matches them by number.
+        """
         source_priority = {
             "regex_matcher": 7,
             "dictionary_compound": 6,
@@ -492,66 +490,48 @@ class FixedUltimateAnonymizer:
             "person_parts_matcher": 3.5,
             "natasha": 3,
             "fallback_per_context": 2.5,
-            "fallback_per": 2,
+            "fallback_per_zovut": 2,
             "spacy": 1,
         }
 
-        for entities in entity_lists:
-            all_entities.extend(entities)
+        def rank(entity: dict) -> tuple[float, int]:
+            return source_priority[entity["source"]], entity["end"] - entity["start"]
 
-        all_entities.sort(key=lambda x: x["start"])
+        pieces = []
+        for entity in (entity for entities in entity_lists for entity in entities):
+            for line in re.finditer(r"[^\r\n]+", text[entity["start"] : entity["end"]]):
+                start = entity["start"] + line.start()
+                pieces.append({**entity, "start": start, "end": start + len(line[0])})
 
-        merged = []
-        for entity in all_entities:
-            overlaps = False
-            for i, existing in enumerate(merged):
-                if self._entities_overlap(entity, existing):
-                    overlaps = True
-                    if self._should_replace_entity(entity, existing, source_priority):
-                        merged[i] = entity
-                    break
-
-            if not overlaps:
-                merged.append(entity)
-
-        return merged
-
-    def _should_replace_entity(
-        self, new_entity: dict, existing_entity: dict, source_priority: dict
-    ) -> bool:
-        new_priority = source_priority.get(new_entity["source"], 0)
-        existing_priority = source_priority.get(existing_entity["source"], 0)
-
-        if new_priority > existing_priority:
-            return True
-        elif new_priority < existing_priority:
-            return False
-        else:
-            return len(new_entity["text"]) > len(existing_entity["text"])
-
-    def _entities_overlap(self, ent1: dict, ent2: dict) -> bool:
-        return not (ent1["end"] <= ent2["start"] or ent2["end"] <= ent1["start"])
+        merged: list[dict[str, Any]] = []
+        for piece in sorted(pieces, key=lambda piece: piece["start"]):
+            if not merged or piece["start"] >= merged[-1]["end"]:
+                merged.append(piece)
+                continue
+            last = merged[-1]
+            best = max(last, piece, key=rank)
+            merged[-1] = {
+                **best,
+                "start": last["start"],
+                "end": max(last["end"], piece["end"]),
+            }
+        return [{**entity, "text": text[entity["start"] : entity["end"]]} for entity in merged]
 
     def filter_stopwords(self, entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
         filtered = []
 
         for entity in entities:
             if not entity["text"].strip():
-                dbg(f"Filtered empty entity: '{entity['text']}'")
                 continue
 
             clean_text = re.sub(r"[^\w\s]", "", entity["text"]).strip()
             if not clean_text:
-                dbg(f"Filtered punctuation-only entity: '{entity['text']}'")
                 continue
 
             lemma = self._get_lemma_improved(entity["text"]).lower()
 
             if lemma not in self.stop_words:
-                dbg(f"Keeping entity: '{entity['text']}' -> '{lemma}' ({entity['label']})")
                 filtered.append(entity)
-            else:
-                dbg(f"Filtered stopword: '{entity['text']}' -> '{lemma}'")
 
         return filtered
 
@@ -693,16 +673,16 @@ class FixedUltimateAnonymizer:
             compound_entities,
         ]
 
-        first_pass_entities = self.merge_entities(*initial_sources)
+        first_pass_entities = self.merge_entities(text, *initial_sources)
 
         org_entities = [e for e in first_pass_entities if e["label"] == "ORG"]
         fallback_pers = self.get_fallback_persons(text, org_entities)
 
-        all_found_entities = self.merge_entities(first_pass_entities, fallback_pers)
+        all_found_entities = self.merge_entities(text, first_pass_entities, fallback_pers)
 
         known_parts_entities = self.find_known_person_parts(text, all_found_entities)
 
-        final_merged_entities = self.merge_entities(all_found_entities, known_parts_entities)
+        final_merged_entities = self.merge_entities(text, all_found_entities, known_parts_entities)
 
         final_entities = self.filter_stopwords(final_merged_entities)
 
@@ -764,23 +744,14 @@ def main():
     if not data:
         return 0
 
-    try:
-        _prev_in = data[:160].replace("\n", " ").replace("\r", " ")
-        dbg(f'input_len={len(data)} preview="{_prev_in}"')
-    except Exception:
-        pass
+    dbg(f"input_len={len(data)}")
 
     try:
         anonymizer = FixedUltimateAnonymizer()
         anonymized_text, mapping = anonymizer.anonymize_text(data)
 
-        try:
-            _prev_out = anonymized_text[:160].replace("\n", " ").replace("\r", " ")
-            dbg(f'output_len={len(anonymized_text)} preview="{_prev_out}"')
-            dbg(f"total_ms={int((time.time() - t0) * 1000)}")
-            dbg(f"entities_mapped={len(mapping)}")
-        except Exception:
-            pass
+        dbg(f"output_len={len(anonymized_text)} entities_mapped={len(mapping)}")
+        dbg(f"total_ms={int((time.time() - t0) * 1000)}")
 
         sys.stdout.write(anonymized_text)
         return 0

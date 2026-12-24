@@ -1,3 +1,4 @@
+using System.IO;
 using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
 using Xunit;
@@ -6,6 +7,8 @@ public class RecordingControllerTests
 {
     private sealed class FakeRecorder(Exception? startError = null) : IRecorder
     {
+        public event Action<Exception>? Interrupted;
+        public void Break(Exception error) => Interrupted?.Invoke(error);
         public bool Disposed { get; private set; }
         public Task StartAsync() => startError == null ? Task.CompletedTask : Task.FromException(startError);
         public Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync() =>
@@ -51,6 +54,21 @@ public class RecordingControllerTests
 
         Assert.True(recording.IsRecording);
         Assert.Equal(RecordingStatus.Recording, recording.Status);
+    }
+
+    [Fact]
+    public async Task Lost_microphone_is_reported_and_the_recorded_part_is_kept()
+    {
+        var recorder = new FakeRecorder();
+        var recording = new RecordingController(() => recorder, _ => Task.FromResult("session"));
+        Exception? reported = null;
+        recording.Interrupted += error => reported = error;
+        await recording.StartAsync(Anna);
+
+        recorder.Break(new IOException("device removed"));
+
+        Assert.Equal("device removed", reported?.Message);
+        Assert.Equal("session", await recording.StopAsync());
     }
 
     [Fact]

@@ -15,7 +15,6 @@ namespace AudioRecorderTrayApp.Services
             public Dictionary<string, string> Map { get; } = new(StringComparer.OrdinalIgnoreCase);
 
             private readonly Dictionary<string, int> _counters = new();
-            private readonly Dictionary<string, HashSet<string>> _entityParts = new();
             public string GetOrAdd(string original, string tagPrefix)
             {
                 string key = tagPrefix == "PERSON" ? NormalizeName(original) : original;
@@ -34,11 +33,6 @@ namespace AudioRecorderTrayApp.Services
                 _counters[tagPrefix] = count;
                 var next = $"{tagPrefix}_{count}";
                 Map[key] = next;
-                if (tagPrefix == "PERSON")
-                {
-                    RememberNameParts(key, next);
-                }
-
                 return next;
             }
 
@@ -69,16 +63,19 @@ namespace AudioRecorderTrayApp.Services
                 return null;
             }
 
-            private void RememberNameParts(string fullName, string alias)
+            /// <summary>Continues the numbering of a saved session.</summary>
+            public static Mapping FromAliases(IReadOnlyDictionary<string, string> aliasToOriginal)
             {
-                var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                foreach (var part in parts)
+                var mapping = new Mapping();
+                foreach (var (alias, original) in aliasToOriginal)
                 {
-                    var lowerPart = part.ToLower();
-                    if (!_entityParts.ContainsKey(lowerPart))
-                        _entityParts[lowerPart] = new HashSet<string>();
-                    _entityParts[lowerPart].Add(alias);
+                    mapping.Map[original] = alias;
+                    var split = alias.LastIndexOf('_');
+                    var (prefix, number) = (alias[..split], int.Parse(alias[(split + 1)..]));
+                    mapping._counters[prefix] = Math.Max(number, mapping._counters.GetValueOrDefault(prefix));
                 }
+
+                return mapping;
             }
         }
 
@@ -100,6 +97,14 @@ namespace AudioRecorderTrayApp.Services
                 var alias = mapping.GetOrAdd(surface, kind);
                 return $"[{alias}]";
             });
+        }
+
+        /// <summary>Hides names the session already knows, also where entity detection misses them, such as in lower case.</summary>
+        public static string ReplaceKnown(string text, Mapping mapping)
+        {
+            foreach (var (original, alias) in mapping.Map.OrderByDescending(pair => pair.Key.Length))
+                text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(original)}(?!\w)", $"[{alias}]", RegexOptions.IgnoreCase);
+            return text;
         }
 
         private static string MapKind(string natashaKind)
@@ -129,31 +134,20 @@ namespace AudioRecorderTrayApp.Services
         public static async Task<(List<SpeakerSegment> segments, string plainText, Mapping mapping)> AnonymizeWholeTextAsync(IEnumerable<SpeakerSegment> mergedSegments, CancellationToken ct = default)
         {
             var mapping = new Mapping();
-            var ordered = mergedSegments?.OrderBy(s => s.Start).ToList() ?? new List<SpeakerSegment>();
-            var sb = new System.Text.StringBuilder();
-            var ranges = new List<(int start, int length)>();
-            for (int i = 0; i < ordered.Count; i++)
-            {
-                var t = ordered[i].Text ?? string.Empty;
-                var start = sb.Length;
-                sb.Append(t);
-                ranges.Add((start, t.Length));
-                if (i < ordered.Count - 1)
-                    sb.Append('\n');
-            }
-
-            var whole = sb.ToString();
+            var ordered = mergedSegments.Where(s => !string.IsNullOrWhiteSpace(s.Text)).OrderBy(s => s.Start).ToList();
+            var whole = string.Join('\n', ordered.Select(s => s.Text.ReplaceLineEndings(" ").Trim()));
             var redacted = await ApplyNatashaAndBuildMappingAsync(whole, mapping, ct).ConfigureAwait(false);
-            var parts = redacted.Split('\n');
-            var outSegs = new List<SpeakerSegment>(ordered.Count);
-            for (int i = 0; i < ordered.Count; i++)
-            {
-                var text = i < parts.Length ? parts[i] : string.Empty;
-                outSegs.Add(new SpeakerSegment { Speaker = ordered[i].Speaker, Start = ordered[i].Start, End = ordered[i].End, Text = text });
-            }
+            var segments = SplitByLine(redacted, ordered);
+            return (segments, DialogueFormatter.ToPlainText(segments), mapping);
+        }
 
-            var plain = DialogueFormatter.ToPlainText(outSegs);
-            return (outSegs, plain, mapping);
+        /// <summary>Gives every segment its redacted line. A different number of lines would put words into another person's mouth.</summary>
+        public static List<SpeakerSegment> SplitByLine(string redacted, List<SpeakerSegment> segments)
+        {
+            var lines = redacted.Split('\n');
+            if (segments.Count > 0 && lines.Length != segments.Count)
+                throw new InvalidOperationException($"Redaction turned {segments.Count} lines into {lines.Length}. The text was not sent.");
+            return segments.Select((s, i) => new SpeakerSegment { Speaker = s.Speaker, Start = s.Start, End = s.End, Text = lines[i].Trim() }).ToList();
         }
     }
 }
