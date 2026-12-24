@@ -2,162 +2,69 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using AudioRecorderTrayApp.Core;
 
 namespace AudioRecorderTrayApp.Services
 {
+    /// <summary>Runs the Python scripts that are shipped next to the application.</summary>
     public static class PythonService
     {
-        internal static string GetPythonPath()
+        /// <summary>Returns what the script printed. Throws if it failed; stops it if the operation is cancelled.</summary>
+        public static Task<string> RunScriptAsync(string script, string argument, CancellationToken ct = default)
         {
-            var configured = AppSettings.Current.PythonPath;
-            if (!string.IsNullOrWhiteSpace(configured))
+            var directory = AppContext.BaseDirectory;
+            return RunAsync(new ProcessStartInfo(FindPython())
             {
-                var candidates = Path.IsPathRooted(configured) ? new[]
-                {
-                    configured
-                }
-
-                : new[]
-                {
-                    Path.GetFullPath(configured),
-                    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, configured)
-                };
-                foreach (var candidate in candidates)
-                {
-                    if (File.Exists(candidate))
-                        return candidate;
-                }
-            }
-
-            string embeddedPythonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "python-embedded", "python.exe");
-            if (File.Exists(embeddedPythonPath))
-            {
-                Logger.Info($"Using embedded Python: {embeddedPythonPath}");
-                return embeddedPythonPath;
-            }
-
-            Logger.Info("Embedded Python not found, using system Python");
-            return "python";
+                ArgumentList = { "-X", "utf8", Path.Combine(directory, script), argument },
+                WorkingDirectory = directory
+            }, ct);
         }
 
-        public static async Task<string> RunScriptAsync(string scriptPath, string arguments = "", string? input = null)
+        internal static async Task<string> RunAsync(ProcessStartInfo start, CancellationToken ct)
         {
-            return await Task.Run(() => RunScript(scriptPath, arguments, input));
-        }
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            start.StandardOutputEncoding = Encoding.UTF8;
+            start.StandardErrorEncoding = Encoding.UTF8;
+            start.CreateNoWindow = true;
 
-        public static string RunScript(string scriptPath, string arguments = "", string? input = null)
-        {
-            var pythonPath = GetPythonPath();
-            if (!Path.IsPathRooted(scriptPath))
-            {
-                scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, scriptPath);
-            }
-
-            string workingDirectory = AppDomain.CurrentDomain.BaseDirectory;
-            Logger.Info($"Using application directory as working directory: {workingDirectory}");
-            var process = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = pythonPath,
-                    Arguments = $"\"{scriptPath}\" {arguments}",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    RedirectStandardInput = !string.IsNullOrEmpty(input),
-                    CreateNoWindow = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8,
-                    WorkingDirectory = workingDirectory
-                }
-            };
-            process.StartInfo.Environment["PYTHONIOENCODING"] = "utf-8";
-            process.StartInfo.Environment["PYTHONUTF8"] = "1";
-
-            StringBuilder outputBuilder = new StringBuilder();
-            StringBuilder errorBuilder = new StringBuilder();
+            ct.ThrowIfCancellationRequested();
+            var watch = Stopwatch.StartNew();
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{start.FileName} did not start.");
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
             try
             {
-                Logger.Info($"Starting Python script: {scriptPath} with arguments: {arguments}");
-                process.Start();
-                if (!string.IsNullOrEmpty(input))
-                {
-                    process.StandardInput.Write(input);
-                    process.StandardInput.Close();
-                }
-
-                process.OutputDataReceived += (sender, e) =>
-                {
-                    if (e.Data != null)
-                        outputBuilder.AppendLine(e.Data);
-                };
-                process.ErrorDataReceived += (sender, e) =>
-                {
-                    if (e.Data != null)
-                        errorBuilder.AppendLine(e.Data);
-                };
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                process.WaitForExit();
-                string output = outputBuilder.ToString();
-                string error = errorBuilder.ToString();
-                if (process.ExitCode != 0)
-                {
-                    Logger.Error($"Python script failed with exit code {process.ExitCode}");
-                    if (!string.IsNullOrEmpty(error))
-                    {
-                        Logger.Error($"Python error: {error}");
-                    }
-
-                    throw new Exception($"Python script failed: {error}");
-                }
-
-                if (!string.IsNullOrEmpty(error))
-                {
-                    Logger.Warn($"Python warnings: {error}");
-                }
-
-                Logger.Info($"Python script completed successfully");
-                return output;
+                await process.WaitForExitAsync(ct);
             }
-            catch (Exception ex)
+            catch (OperationCanceledException)
             {
-                Logger.Error($"Failed to run Python script: {ex.Message}");
+                process.Kill(entireProcessTree: true);
                 throw;
             }
-            finally
-            {
-                process?.Dispose();
-            }
+
+            var messages = (await errors).Trim();
+            Logger.Info($"{string.Join(' ', start.ArgumentList)}: exit code {process.ExitCode} after {watch.Elapsed.TotalSeconds:0.0} s. {messages}");
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException($"The script failed with exit code {process.ExitCode}: {messages}");
+            return (await output).Trim();
         }
 
-        public static bool IsPythonAvailable()
+        private static string FindPython()
         {
-            try
+            var configured = AppSettings.Current.PythonPath;
+            foreach (var directory in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
             {
-                var pythonPath = GetPythonPath();
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = pythonPath,
-                        Arguments = "--version",
-                        UseShellExecute = false,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        CreateNoWindow = true
-                    }
-                };
-                process.Start();
-                process.WaitForExit();
-                return process.ExitCode == 0;
+                var path = Path.Combine(directory, configured);
+                if (File.Exists(path))
+                    return path;
             }
-            catch
-            {
-                return false;
-            }
+
+            var embedded = Path.Combine(AppContext.BaseDirectory, "python-embedded", "python.exe");
+            return File.Exists(embedded)
+                ? embedded
+                : throw new FileNotFoundException($"Python was not found, neither at {configured} nor at {embedded}.");
         }
     }
 }

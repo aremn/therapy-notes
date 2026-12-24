@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
@@ -20,7 +21,8 @@ namespace AudioRecorderTrayApp
             "zoom",
             "skype",
             "telegram",
-            "teams"
+            "teams",
+            "ms-teams"
         };
         private readonly string[] _browserProcessNames =
         {
@@ -135,8 +137,9 @@ namespace AudioRecorderTrayApp
                         }
                     }
                 }
-                catch
+                catch (InvalidOperationException)
                 {
+                    // The program was closed meanwhile.
                 }
             }
 
@@ -166,16 +169,18 @@ namespace AudioRecorderTrayApp
                                         processIds.Add(session.GetProcessID);
                                     }
                                 }
-                                catch
+                                catch (COMException)
                                 {
+                                    // The program stopped using the microphone meanwhile.
                                 }
                             }
                         }
                     }
                 }
             }
-            catch
+            catch (COMException)
             {
+                // A device was unplugged meanwhile. The next check is in two seconds.
             }
 
             return processIds;

@@ -116,13 +116,7 @@ namespace AudioRecorderTrayApp
                 _isApplyingTheme = false;
             }
 
-            try
-            {
-                ThemeChanged?.Invoke(CurrentTheme);
-            }
-            catch
-            {
-            }
+            ThemeChanged?.Invoke(CurrentTheme);
         }
 
         private static void CopyIfPresent(ResourceDictionary from, System.Windows.Application app, string key)
@@ -149,19 +143,8 @@ namespace AudioRecorderTrayApp
 
         private static Theme GetSystemTheme()
         {
-            try
-            {
-                var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-                if (key != null && key.GetValue("AppsUseLightTheme")is int value)
-                {
-                    return value == 1 ? Theme.Light : Theme.Dark;
-                }
-            }
-            catch
-            {
-            }
-
-            return Theme.Light;
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is 0 ? Theme.Dark : Theme.Light;
         }
     }
 }

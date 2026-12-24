@@ -76,9 +76,6 @@
     <None Update="gigaam_transcribe.py">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-  <None Update="gigaam_server.py">
-    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-  </None>
     <None Update="natasha_redact.py">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

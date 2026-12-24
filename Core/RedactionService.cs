@@ -17,20 +17,19 @@ namespace AudioRecorderTrayApp
             if (string.IsNullOrWhiteSpace(text))
                 return text;
 
-            var scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "natasha_redact.py");
             var inputFile = Path.Combine(Path.GetTempPath(), $"natasha_input_{Guid.NewGuid():N}.txt");
-            string? result;
+            string result;
             try
             {
                 await File.WriteAllTextAsync(inputFile, text, ct);
-                result = await PythonService.RunScriptAsync(scriptPath, $"\"{inputFile}\"");
+                result = await PythonService.RunScriptAsync("natasha_redact.py", inputFile, ct);
             }
             finally
             {
                 File.Delete(inputFile);
             }
 
-            result = result?.Replace("\uFFFD", string.Empty).Trim();
+            result = result.Replace("\uFFFD", string.Empty).Trim();
             if (string.IsNullOrEmpty(result))
                 throw new InvalidOperationException("PII redaction failed. The text was not sent.");
             return result;

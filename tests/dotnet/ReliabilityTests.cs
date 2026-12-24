@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using AudioRecorderTrayApp;
 using AudioRecorderTrayApp.Core;
+using AudioRecorderTrayApp.Services;
+using NAudio.Wave;
 using Xunit;
 
 public class ReliabilityTests
@@ -26,22 +28,50 @@ public class ReliabilityTests
         }
     }
 
-    [Theory]
-    [InlineData("echo text", "text")]
-    [InlineData("echo text& exit 1", null)]
-    [InlineData("ping -n 30 127.0.0.1", null)]
-    public async Task Enhancer_that_fails_or_hangs_returns_nothing(string command, string? expected)
+    private static Task<string> Run(string command, CancellationToken ct = default) =>
+        PythonService.RunAsync(new ProcessStartInfo("cmd.exe", $"/c {command}"), ct);
+
+    [Fact]
+    public async Task Script_output_is_returned_and_a_failure_tells_the_reason()
     {
-        var start = new ProcessStartInfo("cmd.exe", $"/c {command}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
+        Assert.Equal("text", await Run("echo text"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Run("echo text& echo no model 1>&2& exit 3"));
+
+        Assert.Contains("exit code 3: no model", error.Message);
+    }
+
+    [Fact]
+    public async Task Cancelled_script_is_stopped()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         var watch = Stopwatch.StartNew();
 
-        Assert.Equal(expected, await TextEnhancementService.RunAsync(start, TimeSpan.FromSeconds(2)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run("ping -n 30 127.0.0.1", limit.Token));
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public void Recordings_are_converted_for_the_speech_model()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var source = Path.Combine(folder.FullName, "source.wav");
+            var target = Path.Combine(folder.FullName, "target.wav");
+            using (var writer = new WaveFileWriter(source, WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)))
+                writer.WriteSamples(new float[48000 * 2 * 2], 0, 48000 * 2 * 2);
+
+            TranscriptionService.ConvertForModel(source, target);
+
+            using var converted = new WaveFileReader(target);
+            Assert.Equal((16000, 1, 16), (converted.WaveFormat.SampleRate, converted.WaveFormat.Channels, converted.WaveFormat.BitsPerSample));
+            Assert.Equal(2.0, converted.TotalTime.TotalSeconds, 1);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 }

@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,69 +18,23 @@ namespace AudioRecorderTrayApp.Services
         public double end { get; set; }
     }
 
-    public class GigaAmResult
-    {
-        public bool success { get; set; }
-        public string? transcription { get; set; }
-        public List<WordTimestamp>? word_timestamps { get; set; }
-        public string? error { get; set; }
-    }
-
     public static class TranscriptionService
     {
-        public static Task<List<SpeakerSegment>> TranscribeFileToSegmentsAsyncAdmin(string filePath, string speakerLabel, CancellationToken ct = default) => TranscribeFileToSegmentsAsync(filePath, speakerLabel, ct);
         public static async Task<List<SpeakerSegment>> TranscribeFileToSegmentsAsync(string filePath, string speakerLabel, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-                throw new FileNotFoundException("Audio file not found.", filePath);
-            var swAll = Stopwatch.StartNew();
-            Logger.Info($"[Transcribe GigaAM] start speaker={speakerLabel} file='{filePath}'");
-            using var preparedAudioStream = PrepareWaveForModel(filePath);
-            var tempWavPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.wav");
-            await using (var fileStream = new FileStream(tempWavPath, FileMode.Create, FileAccess.Write))
-            {
-                await preparedAudioStream.CopyToAsync(fileStream, ct);
-            }
-
-            Logger.Info($"[Transcribe GigaAM] Prepared audio saved to '{tempWavPath}'");
-            string stdout;
+            var prepared = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.wav");
             try
             {
-                Logger.Info($"[Transcribe GigaAM] Using on-demand GigaAM service");
-                stdout = await GigaAmRunner.TranscribeAsync(tempWavPath, ct);
-                Logger.Info($"[Transcribe GigaAM] On-demand service returned {stdout.Length} characters");
+                await Task.Run(() => ConvertForModel(filePath, prepared), ct);
+                var words = await PythonService.RunScriptAsync("gigaam_transcribe.py", prepared, ct);
+                var segments = AggregateWordsToSegments(JsonSerializer.Deserialize<List<WordTimestamp>>(words)!, speakerLabel);
+                Logger.Info($"Transcribed the {speakerLabel} track: {segments.Count} segments");
+                return segments;
             }
             finally
             {
-                File.Delete(tempWavPath);
-            }
-
-            if (string.IsNullOrWhiteSpace(stdout))
-            {
-                Logger.Error($"[Transcribe GigaAM] Transcription failed - empty output");
-                throw new Exception("Transcription failed: empty output");
-            }
-
-            try
-            {
-                var parsed = JsonSerializer.Deserialize<GigaAmResult>(stdout);
-                if (parsed == null || !parsed.success)
-                {
-                    var err = parsed?.error ?? "unknown";
-                    Logger.Error($"[Transcribe GigaAM] Engine returned an error: {err}");
-                    Logger.Error($"[Transcribe GigaAM] Parsed object: success={parsed?.success}, error={parsed?.error}");
-                    throw new Exception($"Transcription failed: {err}");
-                }
-
-                var segments = AggregateWordsToSegments(parsed.word_timestamps ?? new List<WordTimestamp>(), speakerLabel);
-                swAll.Stop();
-                Logger.Info($"[Transcribe GigaAM] done via on-demand service speaker={speakerLabel} segments={segments.Count} elapsed_ms={swAll.ElapsedMilliseconds}");
-                return segments;
-            }
-            catch (JsonException jsonEx)
-            {
-                Logger.Error($"[Transcribe GigaAM] Failed to parse JSON response: {jsonEx.Message}");
-                throw;
+                // It is a recording of a session, so it must not stay on the disk.
+                File.Delete(prepared);
             }
         }
 
@@ -124,38 +76,16 @@ namespace AudioRecorderTrayApp.Services
             return segments;
         }
 
-        private static Stream PrepareWaveForModel(string path)
+        /// <summary>Writes the recording as 16-bit mono at 16 kHz.</summary>
+        internal static void ConvertForModel(string source, string target)
         {
-            ISampleProvider sampleProvider;
-            IDisposable? readerToDispose = null;
-            try
-            {
-                var afr = new AudioFileReader(path);
-                sampleProvider = afr;
-                readerToDispose = afr;
-            }
-            catch
-            {
-                var wfr = new WaveFileReader(path);
-                sampleProvider = wfr.ToSampleProvider();
-                readerToDispose = wfr;
-            }
-
-            if (sampleProvider.WaveFormat.SampleRate != 16000)
-            {
-                sampleProvider = new WdlResamplingSampleProvider(sampleProvider, 16000);
-            }
-
-            if (sampleProvider.WaveFormat.Channels != 1)
-            {
-                sampleProvider = sampleProvider.ToMono();
-            }
-
-            var ms = new MemoryStream();
-            WaveFileWriter.WriteWavFileToStream(ms, sampleProvider.ToWaveProvider16());
-            ms.Position = 0;
-            readerToDispose?.Dispose();
-            return ms;
+            using var reader = new AudioFileReader(source);
+            ISampleProvider samples = reader;
+            if (samples.WaveFormat.Channels != 1)
+                samples = samples.ToMono();
+            if (samples.WaveFormat.SampleRate != 16000)
+                samples = new WdlResamplingSampleProvider(samples, 16000);
+            WaveFileWriter.CreateWaveFile16(target, samples);
         }
     }
 }

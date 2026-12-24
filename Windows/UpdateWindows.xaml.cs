@@ -19,7 +19,6 @@ namespace AudioRecorderTrayApp
 
         private async Task CheckForUpdatesAsync()
         {
-            FileLogger.Info("Запуск проверки обновлений Velopack...");
             try
             {
                 var updateUrl = Environment.GetEnvironmentVariable("UPDATE_FEED_URL");
@@ -29,27 +28,21 @@ namespace AudioRecorderTrayApp
                     return;
                 }
 
-                FileLogger.Info($"URL для обновлений: {updateUrl}");
+                Services.Logger.Info($"Checking for updates at {updateUrl}");
                 var mgr = new UpdateManager(new SimpleWebSource(updateUrl));
                 StatusText.Text = "Проверка наличия обновлений...";
-                FileLogger.Info("Вызов mgr.CheckForUpdatesAsync()...");
                 var updateInfo = await mgr.CheckForUpdatesAsync();
-                FileLogger.Info("CheckForUpdatesAsync() завершен.");
                 if (updateInfo != null)
                 {
-                    FileLogger.Info($"Найдено обновление: {updateInfo.TargetFullRelease.Version}");
+                    Services.Logger.Info($"Installing the update {updateInfo.TargetFullRelease.Version}");
                     StatusText.Text = $"Загрузка обновления v{updateInfo.TargetFullRelease.Version}...";
-                    FileLogger.Info("Вызов mgr.DownloadUpdatesAsync()...");
                     await mgr.DownloadUpdatesAsync(updateInfo);
-                    FileLogger.Info("DownloadUpdatesAsync() завершен.");
                     StatusText.Text = "Установка и перезапуск...";
                     await Task.Delay(1500);
-                    FileLogger.Info("Вызов mgr.ApplyUpdatesAndRestart()...");
                     mgr.ApplyUpdatesAndRestart(updateInfo);
                 }
                 else
                 {
-                    FileLogger.Info("Обновления не найдены.");
                     StatusText.Text = "Обновления не найдены. Запуск...";
                     await Task.Delay(500);
                     LaunchMainWindow();
@@ -57,8 +50,8 @@ namespace AudioRecorderTrayApp
             }
             catch (Exception ex)
             {
-                FileLogger.Error("КРИТИЧЕСКАЯ ОШИБКА в процессе обновления!", ex);
-                StatusText.Text = "Обновления не найдены. Запуск...";
+                Services.Logger.Error($"The update failed: {ex}");
+                StatusText.Text = "Не удалось обновиться. Запуск...";
                 await Task.Delay(1500);
                 LaunchMainWindow();
             }

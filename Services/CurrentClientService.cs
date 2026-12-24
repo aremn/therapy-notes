@@ -37,8 +37,9 @@ namespace AudioRecorderTrayApp.Services
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Logger.Error($"The last selected client was not loaded: {ex}");
             }
         }
 

@@ -43,9 +43,9 @@ namespace AudioRecorderTrayApp
                         var parsed = System.Text.Json.JsonSerializer.Deserialize<List<string>>(s, options);
                         return parsed ?? new List<string>();
                     }
-                    catch
+                    catch (System.Text.Json.JsonException)
                     {
-                        // fall back to splitting
+                        // Not an array after all, so it is split like any other text.
                     }
                 }
                 var parts = s.Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries);

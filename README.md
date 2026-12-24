@@ -83,7 +83,7 @@ A language model wrote the sessions and marked the personal data in them, so rea
 | `Services/` | Transcription, redaction, storage and upload |
 | `Core/` | Settings, model downloads and service clients |
 | `Windows/` | WPF views |
-| `natasha_redact.py`, `gigaam_server.py` | Entity detection and speech recognition |
+| `natasha_redact.py`, `gigaam_transcribe.py` | Entity detection and speech recognition |
 
 ## Limits
 
