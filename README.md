@@ -1,6 +1,6 @@
 # Therapy notes
 
-Windows application that turns a therapy session into a structured report. Speech recognition runs on the therapist's computer, and personal data is replaced with aliases before any text is sent to a cloud model.
+Windows application that turns a therapy session in Russian into a structured report. Speech recognition runs on the therapist's computer, and personal data is replaced with aliases before any text is sent to a cloud model.
 
 Used in production by psychotherapists. An hour of audio is processed in about four minutes. This is a cleaned copy with no session data, credentials or server code.
 
