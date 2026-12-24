@@ -146,6 +146,10 @@ namespace AudioRecorderTrayApp
                 await StartRecordingAsync();
         }
 
+        /// <summary>Null when the sessions of all clients are shown.</summary>
+        internal static Client? SelectedClient =>
+            IsRealClient(CurrentClientService.CurrentClient) ? CurrentClientService.CurrentClient : null;
+
         private static bool IsRealClient(Client? client) => client != null && client.Id != AllClientsId;
 
         private async Task StartRecordingAsync()
@@ -292,7 +296,7 @@ namespace AudioRecorderTrayApp
             IReadOnlyList<SessionStore.SessionMeta> sessions;
             try
             {
-                sessions = SessionStore.LoadAll();
+                sessions = SessionStore.LoadFor(SelectedClient);
             }
             catch (Exception ex)
             {
@@ -301,25 +305,9 @@ namespace AudioRecorderTrayApp
                 return;
             }
 
-            if (CurrentClientService.CurrentClient is { Id: not AllClientsId } client)
-                sessions = sessions.Where(s => BelongsTo(s, client)).ToList();
-            SessionsList.ItemsSource = sessions.Select(s => new SessionViewModel
-            {
-                Id = s.Id,
-                Title = s.Title ?? DefaultTitle(s),
-                CreatedAtLocal = s.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
-                DurationSeconds = s.DurationSeconds
-            }).ToList();
+            SessionsList.ItemsSource = sessions.Select(s => new SessionViewModel(s)).ToList();
             ShowStatistics(sessions);
         }
-
-        // Older sessions store the client's name instead of the id.
-        private static bool BelongsTo(SessionStore.SessionMeta session, Client client) =>
-            string.Equals(session.ClientId, client.Id, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(session.ClientId, client.Name, StringComparison.OrdinalIgnoreCase);
-
-        private static string DefaultTitle(SessionStore.SessionMeta session) =>
-            $"Сессия {session.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}";
 
         private void ShowStatistics(IReadOnlyList<SessionStore.SessionMeta> sessions)
         {
@@ -340,7 +328,8 @@ namespace AudioRecorderTrayApp
 
         private void SessionsList_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            if (e.Key == Key.Right)
+            // In the title box the key moves the cursor.
+            if (e.Key == Key.Right && e.OriginalSource is not System.Windows.Controls.TextBox)
                 e.Handled = OpenSelectedSession();
         }
 
@@ -355,7 +344,7 @@ namespace AudioRecorderTrayApp
         private void SessionItemButton_Click(object sender, RoutedEventArgs e) =>
             OpenSession((string)((FrameworkElement)sender).Tag);
 
-        private void OpenSession(string sessionId) =>
+        internal void OpenSession(string sessionId) =>
             OpenSessionReport(sessionId, DialogueFormatter.RemoveLineNumbers(DialogueStore.Load(sessionId) ?? string.Empty));
 
         public void OpenSessionReport(string sessionId, string transcriptText) =>
@@ -374,7 +363,7 @@ namespace AudioRecorderTrayApp
         {
             var box = (System.Windows.Controls.TextBox)sender;
             if (box.Tag is string sessionId)
-                SaveSessionTitle(sessionId, box.Text);
+                SessionStore.Rename(sessionId, box.Text);
         }
 
         private void TitleTextBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -382,17 +371,6 @@ namespace AudioRecorderTrayApp
             // Leaving the box saves the title.
             if (e.Key == Key.Enter)
                 ((UIElement)sender).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-        }
-
-        private static void SaveSessionTitle(string sessionId, string text)
-        {
-            if (SessionStore.LoadAll().FirstOrDefault(s => s.Id == sessionId) is not { } session)
-                return;
-            var title = string.IsNullOrWhiteSpace(text) ? DefaultTitle(session) : text.Trim();
-            if (title == session.Title)
-                return;
-            session.Title = title;
-            SessionStore.AddOrUpdate(session);
         }
 
         // Clients

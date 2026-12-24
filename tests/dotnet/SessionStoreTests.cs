@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using AudioRecorderTrayApp;
+using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
 using Xunit;
 
@@ -37,6 +39,51 @@ public sealed class SessionStoreTests : IDisposable
 
         Assert.Equal(50, SessionStore.LoadAll().Count);
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(SessionStore.FilePath)!));
+    }
+
+    [Fact]
+    public void A_client_has_new_sessions_by_id_and_old_ones_by_name()
+    {
+        SessionStore.AddOrUpdate(new() { Id = "new", ClientId = "id-1" });
+        SessionStore.AddOrUpdate(new() { Id = "old", ClientId = "anna" });
+        SessionStore.AddOrUpdate(new() { Id = "other", ClientId = "id-2" });
+
+        var anna = SessionStore.LoadFor(new Client { Id = "id-1", Name = "Anna" });
+
+        Assert.Equal(["new", "old"], anna.Select(s => s.Id).Order());
+        Assert.Equal(3, SessionStore.LoadFor(null).Count);
+    }
+
+    [Fact]
+    public void Renaming_saves_only_a_real_change()
+    {
+        SessionStore.AddOrUpdate(Session("one"));
+        var saves = 0;
+        void Count() => saves++;
+        SessionStore.SessionsChanged += Count;
+        try
+        {
+            SessionStore.Rename("one", " First ");
+            SessionStore.Rename("one", "First");
+            SessionStore.Rename("missing", "First");
+        }
+        finally
+        {
+            SessionStore.SessionsChanged -= Count;
+        }
+
+        Assert.Equal((1, "First"), (saves, SessionStore.LoadAll().Single().Title));
+        SessionStore.Rename("one", " ");
+        Assert.StartsWith("Сессия ", new SessionViewModel(SessionStore.LoadAll().Single()).Title);
+    }
+
+    [Fact]
+    public void Selected_days_are_described()
+    {
+        var day = new DateTime(2026, 3, 1);
+        Assert.Equal("Выберите дату", SessionsCalendarView.Describe([]));
+        Assert.Equal("Сессии с 01.03.26 по 03.03.26", SessionsCalendarView.Describe([day, day.AddDays(1), day.AddDays(2)]));
+        Assert.Equal("Выбрано дней: 2", SessionsCalendarView.Describe([day, day.AddDays(2)]));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using AudioRecorderTrayApp.Models;
 
 namespace AudioRecorderTrayApp.Services
 {
@@ -18,6 +19,9 @@ namespace AudioRecorderTrayApp.Services
             public int DurationSeconds { get; set; }
             public string? Title { get; set; }
             public string? ClientId { get; set; }
+
+            // Older sessions store the client's name instead of the id.
+            internal bool BelongsTo(Client client) => SameId(ClientId, client.Id) || SameId(ClientId, client.Name);
         }
 
         private static readonly object Gate = new();
@@ -31,6 +35,22 @@ namespace AudioRecorderTrayApp.Services
         {
             lock (Gate)
                 return Read().OrderByDescending(s => s.CreatedAtUtc).ToList();
+        }
+
+        /// <summary>The sessions of one client, or of all clients for null.</summary>
+        public static IReadOnlyList<SessionMeta> LoadFor(Client? client) =>
+            LoadAll().Where(session => client == null || session.BelongsTo(client)).ToList();
+
+        /// <summary>An empty title brings the default one back.</summary>
+        public static void Rename(string id, string title)
+        {
+            if (LoadAll().FirstOrDefault(s => SameId(s.Id, id)) is not { } session)
+                return;
+            var newTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+            if (newTitle == session.Title)
+                return;
+            session.Title = newTitle;
+            AddOrUpdate(session);
         }
 
         public static void AddOrUpdate(SessionMeta meta) => Change(sessions =>
@@ -65,6 +85,6 @@ namespace AudioRecorderTrayApp.Services
             ? JsonSerializer.Deserialize<List<SessionMeta>>(File.ReadAllText(FilePath)) ?? []
             : [];
 
-        private static bool SameId(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 }
