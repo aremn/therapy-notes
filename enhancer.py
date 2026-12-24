@@ -17,7 +17,7 @@ from google.genai import errors, types
 MODEL = "gemini-2.5-flash-lite"
 ALIAS = re.compile(r"\[[A-Z]+_\d+\]")
 # With the next two words: "не хочу жить, хочу умереть" must not become "хочу жить, не хочу умереть".
-NEGATION = re.compile(r"\b(?:не|ни|нет)\b(?:\W+\w+){0,2}", re.IGNORECASE)
+NEGATION = re.compile(r"\b(?=((?:не|ни|нет)\b(?:\W+\w+){0,2}))", re.IGNORECASE)
 PREFIX = re.compile(r"^(?:\[\d+\]\s*)?\w+:")
 INSTRUCTION = """Ты редактируешь расшифровку терапевтической сессии. На входе JSON-список реплик.
 Верни список той же длины и в том же порядке. В каждой реплике исправь ошибки распознавания,
@@ -40,7 +40,7 @@ def check(before: list[str], after: list[str]) -> None:
 
 
 def negations(line: str) -> list[list[str]]:
-    return [re.findall(r"\w+", match[0].lower()) for match in NEGATION.finditer(line)]
+    return [re.findall(r"\w+", match[1].lower()) for match in NEGATION.finditer(line)]
 
 
 def enhance(client: genai.Client, lines: list[str]) -> list[str]:

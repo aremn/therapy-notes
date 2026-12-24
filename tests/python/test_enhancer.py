@@ -50,6 +50,14 @@ def test_a_line_that_lost_its_negation_stays_as_it_was():
 
 
 def test_a_negation_that_moved_to_another_word_is_not_taken():
-    lines = ["client: я не хочу жить хочу умереть", "client: я не хочу есть"]
-    answer = ["client: Я хочу жить, не хочу умереть.", "client: Я не хочу есть."]
-    assert enhancer.enhance(client(answer), lines) == [lines[0], answer[1]]
+    lines = [
+        "client: я не хочу жить хочу умереть",
+        "client: нет я не хочу жить хочу умереть",
+        "client: я не хочу есть",
+    ]
+    answer = [
+        "client: Я хочу жить, не хочу умереть.",
+        "client: Нет, я не хочу умереть, хочу жить.",
+        "client: Я не хочу есть.",
+    ]
+    assert enhancer.enhance(client(answer), lines) == [*lines[:2], answer[2]]

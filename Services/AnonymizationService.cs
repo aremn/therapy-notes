@@ -85,8 +85,14 @@ namespace AudioRecorderTrayApp.Services
                 return mapping;
             }
 
-            /// <summary>New aliases get higher numbers than this one.</summary>
-            public void Reserve(string alias)
+            /// <summary>An imported text may have aliases already. They stand for other people, so new ones get higher numbers.</summary>
+            public void ReserveAliasesOf(string text)
+            {
+                foreach (Match alias in Regex.Matches(text, @"\[([A-Z]+_\d{1,6})\]"))
+                    Reserve(alias.Groups[1].Value);
+            }
+
+            private void Reserve(string alias)
             {
                 var split = alias.LastIndexOf('_');
                 var (prefix, number) = (alias[..split], int.Parse(alias[(split + 1)..]));
@@ -103,9 +109,7 @@ namespace AudioRecorderTrayApp.Services
         /// <summary>Replaces every "[KIND: original]" tag with a numbered alias. Inside, "]" and "\" follow a "\".</summary>
         public static string ReplaceTags(string redacted, Mapping mapping)
         {
-            // An imported text may have aliases already, and they stand for other people.
-            foreach (Match alias in Regex.Matches(redacted, @"\[([A-Z]+_\d{1,6})\]"))
-                mapping.Reserve(alias.Groups[1].Value);
+            mapping.ReserveAliasesOf(redacted);
             return Regex.Replace(redacted, @"\[(PER|ORG|LOC|EMAIL|PHONE|URL|DATE|ADDRESS):((?:[^\]\\]|\\.)+)\]", m =>
             {
                 var kind = MapKind(m.Groups[1].Value);

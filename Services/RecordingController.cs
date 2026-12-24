@@ -27,6 +27,9 @@ namespace AudioRecorderTrayApp.Services
     {
         /// <summary>Known before processing, so a session that is processed again is saved over itself.</summary>
         public Guid SessionId { get; init; } = Guid.NewGuid();
+
+        /// <summary>Who was signed in when it was recorded. After a crash somebody else may be.</summary>
+        public string? AccountId { get; init; } = App.Supabase?.Auth.CurrentSession?.User?.Id;
     }
 
     /// <summary>

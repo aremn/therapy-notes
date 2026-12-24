@@ -45,6 +45,7 @@ namespace AudioRecorderTrayApp.Services
 
             var aliases = MappingStore.Load(sessionId) ?? new Dictionary<string, string>();
             var mapping = AnonymizationService.Mapping.FromAliases(aliases);
+            mapping.ReserveAliasesOf(DialogueStore.Load(sessionId) ?? string.Empty);
             question = AnonymizationService.ReplaceKnown(question, mapping);
             question = await AnonymizationService.ApplyNatashaAndBuildMappingAsync(question, mapping);
             var known = aliases.Count;

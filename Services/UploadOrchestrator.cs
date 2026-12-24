@@ -37,7 +37,7 @@ namespace AudioRecorderTrayApp.Services
                 if (s.End > lastEnd)
                     lastEnd = s.End;
             var duration = audio.DurationSeconds > 0 ? audio.DurationSeconds : (int)Math.Round(lastEnd);
-            return SaveAndUpload(audio.SessionId, pipeline, duration, "Сессия", audio.Client, audio.StartedAtUtc);
+            return SaveAndUpload(audio.SessionId, audio.AccountId, pipeline, duration, "Сессия", audio.Client, audio.StartedAtUtc);
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)
@@ -51,7 +51,7 @@ namespace AudioRecorderTrayApp.Services
             Logger.Info($"Anonymization start: therapistSegs={therapistSegments.Count} clientSegs={clientSegments.Count}");
             var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
-            return SaveAndUpload(Guid.NewGuid(), pipeline, segments.Count * SecondsPerLine, "Сессия (текст)", client, DateTime.UtcNow);
+            return SaveAndUpload(Guid.NewGuid(), App.Supabase.Auth.CurrentSession?.User?.Id, pipeline, segments.Count * SecondsPerLine, "Сессия (текст)", client, DateTime.UtcNow);
         }
 
         /// <summary>A text has no times, so every line gets the same length.</summary>
@@ -101,7 +101,7 @@ namespace AudioRecorderTrayApp.Services
         /// Saves the session on this computer, then sends the redacted text in the background.
         /// A session whose alias map or segments cannot be saved is not uploaded: its report could never be read.
         /// </summary>
-        private static Output SaveAndUpload(Guid sessionId, ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client, DateTime startedAtUtc)
+        private static Output SaveAndUpload(Guid sessionId, string? accountId, ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client, DateTime startedAtUtc)
         {
             var id = sessionId.ToString("D");
             MappingStore.Save(id, pipeline.Mapping.Originals());
@@ -114,7 +114,7 @@ namespace AudioRecorderTrayApp.Services
                 DurationSeconds = duration,
                 Title = $"{titlePrefix} {startedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}",
                 ClientId = client?.Id,
-                AccountId = App.Supabase.Auth.CurrentSession?.User?.Id,
+                AccountId = accountId,
                 AwaitsUpload = true
             });
             Logger.Info($"Session saved locally id={id}");
