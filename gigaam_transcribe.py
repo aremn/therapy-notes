@@ -55,14 +55,19 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
     The previous chunk may have cut a word at its end, and this one at its beginning. Neither
     happens in the middle of the overlap, so there the first chunk hands over to the second.
     The two chunks may disagree about the time of a word by a few steps of the model. So a word that
-    starts slightly too early is taken as well, unless it covers the last one, which is then the same.
+    starts slightly too early is taken as well, unless it is the last one again: it covers that word or
+    is spelled like it and starts at almost the same time.
     """
     while words and words[-1]["start"] >= kept_from:
         words.pop()
+    last = words[-1] if words else None
     for item in offsets:
         start = chunk_start + item["start_offset"] * MODEL_STRIDE_MS / 1000
         end = chunk_start + item["end_offset"] * MODEL_STRIDE_MS / 1000
-        same = words and (start + end) / 2 < words[-1]["end"]
+        same = last and (
+            (start + end) / 2 < last["end"]
+            or (item["word"] == last["word"] and abs(start - last["start"]) <= JITTER_SEC)
+        )
         if start < kept_from - JITTER_SEC or same:
             continue
         words.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})

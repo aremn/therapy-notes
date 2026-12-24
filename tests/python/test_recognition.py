@@ -32,6 +32,8 @@ def test_a_word_cut_between_two_chunks_is_kept_once_and_whole(monkeypatch):
         ([word("да", 28, 28.4), word("нет", 29, 29.4)], [word("нет", 0.96, 1.36)]),
         ([word("да", 28, 28.4), word("нет", 28.96, 29.36)], [word("нет", 1, 1.4)]),
         ([word("да", 28.4, 29.2), word("нет", 29.2, 29.6)], [word("нет", 1.12, 1.52)]),
+        ([word("да", 28, 28.4), word("нет", 28.92, 29.12)], [word("нет", 1.04, 1.24)]),
+        ([word("да", 28, 28.4), word("нет", 28.84, 28.92)], [word("нет", 0.88, 0.96)]),
     ],
 )
 def test_a_word_on_the_border_is_neither_lost_nor_doubled(monkeypatch, first, second):
