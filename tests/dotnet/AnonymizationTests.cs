@@ -76,7 +76,19 @@ public class AnonymizationTests
 
         Assert.Equal([("Привет.", 0.0), ("Нормально.", 3.0)], updated.Select(s => (s.Text, s.Start)));
         Assert.Null(UploadOrchestrator.TryApplyEnhancedTextToSegments("therapist: Привет, нормально.", segments));
+        Assert.Null(UploadOrchestrator.TryApplyEnhancedTextToSegments("therapist:\nclient: Нормально.", segments));
         Assert.Null(UploadOrchestrator.TryApplyEnhancedTextToSegments("client: Привет.\nclient: Нормально.", segments));
+    }
+
+    [Fact]
+    public void Short_answers_that_repeat_in_an_imported_text_are_kept()
+    {
+        var segments = UploadOrchestrator.ParseText("Терапевт: Спали?\nКлиент: Да.\nТерапевт: А вчера?\nКлиент: Да.");
+
+        var merged = DiarizationService.MergeTimeline(
+            segments.Where(s => s.Speaker == "therapist"), segments.Where(s => s.Speaker == "client"));
+
+        Assert.Equal(["Спали?", "Да.", "А вчера?", "Да."], merged.Select(s => s.Text));
     }
 
     [Fact]

@@ -38,9 +38,26 @@ namespace AudioRecorderTrayApp.Services
         {
             Logger.Info("Starting text processing pipeline.");
             var client = CurrentClientService.CurrentClient;
+            var segments = ParseText(rawText);
+            Logger.Info($"Parsed the text into {segments.Count} speaker segments.");
+            var therapistSegments = segments.Where(s => s.Speaker == "therapist").ToList();
+            var clientSegments = segments.Where(s => s.Speaker == "client").ToList();
+            Logger.Info($"Anonymization start: therapistSegs={therapistSegments.Count} clientSegs={clientSegments.Count}");
+            var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
+            Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
+            return SaveAndUpload(pipeline, segments.Count * SecondsPerLine, "Сессия (текст)", client, DateTime.UtcNow);
+        }
+
+        /// <summary>
+        /// A text has no times, so every line gets the same length. It is longer than the few seconds in which
+        /// <see cref="DiarizationService.MergeTimeline"/> takes a repeated phrase for an echo of the recording.
+        /// </summary>
+        private const int SecondsPerLine = 5;
+
+        internal static List<SpeakerSegment> ParseText(string rawText)
+        {
             var segments = new List<SpeakerSegment>();
             var lines = rawText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-            double pseudoTime = 0.0;
             foreach (var line in lines)
             {
                 var trimmedLine = line.Trim();
@@ -64,10 +81,8 @@ namespace AudioRecorderTrayApp.Services
 
                 if (speaker != "unknown")
                 {
-                    var start = pseudoTime;
-                    var end = pseudoTime + 1.0;
-                    segments.Add(new SpeakerSegment { Speaker = speaker, Text = content, Start = start, End = end });
-                    pseudoTime = end;
+                    var start = segments.Count * SecondsPerLine;
+                    segments.Add(new SpeakerSegment { Speaker = speaker, Text = content, Start = start, End = start + SecondsPerLine });
                 }
             }
 
@@ -76,14 +91,7 @@ namespace AudioRecorderTrayApp.Services
                 throw new InvalidOperationException("The provided text is empty or in an incorrect format.");
             }
 
-            Logger.Info($"Parsed {lines.Length} lines from file into {segments.Count} speaker segments.");
-            var therapistSegments = segments.Where(s => s.Speaker == "therapist").ToList();
-            var clientSegments = segments.Where(s => s.Speaker == "client").ToList();
-            Logger.Info($"Anonymization start: therapistSegs={therapistSegments.Count} clientSegs={clientSegments.Count}");
-            var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
-            Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
-            var duration = segments.Count * 5;
-            return SaveAndUpload(pipeline, duration, "Сессия (текст)", client, DateTime.UtcNow);
+            return segments;
         }
 
         /// <summary>
@@ -144,9 +152,21 @@ namespace AudioRecorderTrayApp.Services
             {
                 // Returns the same text when enhancement is off or fails.
                 var text = await TextEnhancementService.EnhanceAsync(plainText);
-                DialogueStore.Save(id, text);
-                if (text != plainText && TryApplyEnhancedTextToSegments(text, segments) is { } updated)
-                    SegmentsStore.Save(id, updated);
+                if (text != plainText)
+                {
+                    // The report refers to lines by number, so the sent text and the shown segments must have the same lines.
+                    if (TryApplyEnhancedTextToSegments(text, segments) is { } updated)
+                    {
+                        DialogueStore.Save(id, text);
+                        SegmentsStore.Save(id, updated);
+                    }
+                    else
+                    {
+                        Logger.Warn($"Session {id}: the corrected text has other lines, sending the original");
+                        text = plainText;
+                    }
+                }
+
                 await TextUploader.UploadAsync(text, duration, id, remoteClientId);
             }
             catch (Exception ex)
@@ -171,7 +191,10 @@ namespace AudioRecorderTrayApp.Services
                 var prefix = segment.Speaker + ":";
                 if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     return null;
-                updated.Add(new SpeakerSegment { Speaker = segment.Speaker, Start = segment.Start, End = segment.End, Text = line[prefix.Length..].Trim() });
+                var text = line[prefix.Length..].Trim();
+                if (text.Length == 0)
+                    return null;
+                updated.Add(new SpeakerSegment { Speaker = segment.Speaker, Start = segment.Start, End = segment.End, Text = text });
             }
 
             return updated;

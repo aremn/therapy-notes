@@ -56,27 +56,28 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
     happens in the middle of the overlap, so there the first chunk hands over to the second.
     The two chunks may disagree about the time of a word by a few steps of the model. So a word that
     starts slightly too early is taken as well, unless it is the last one again: it covers that word or
-    is spelled like it and starts at almost the same time. Only one word can be the last one again:
-    in "да, да" the second is kept.
+    is spelled like it and starts at almost the same time. Of two such words the closer one is the last
+    one again, what follows it is new: in "да, да" the second is kept.
     """
     while words and words[-1]["start"] >= kept_from:
         words.pop()
     last = words[-1] if words else None
-    last_is_found = last is None
+    new, distance = [], JITTER_SEC
     for item in offsets:
         start = chunk_start + item["start_offset"] * MODEL_STRIDE_MS / 1000
         end = chunk_start + item["end_offset"] * MODEL_STRIDE_MS / 1000
         if (
-            not last_is_found
+            last
             and item["word"] == last["word"]
-            and abs(start - last["start"]) <= JITTER_SEC
+            and all(word["word"] == last["word"] for word in new)
+            and abs(start - last["start"]) <= distance
         ):
-            last_is_found = True
+            new, distance = [], abs(start - last["start"])
             continue
         if start < kept_from - JITTER_SEC or (last and (start + end) / 2 < last["end"]):
             continue
-        last_is_found = True
-        words.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})
+        new.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})
+    words.extend(new)
 
 
 def transcribe(processor, model, audio: torch.Tensor) -> list[dict]:

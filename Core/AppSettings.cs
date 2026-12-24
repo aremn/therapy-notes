@@ -8,6 +8,7 @@ using System.Windows;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -124,6 +125,8 @@ namespace AudioRecorderTrayApp
             using var http = new HttpClient();
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
             var response = await http.PostAsJsonAsync(App.SupabaseBaseUrl + "/functions/v1/save-client-key", new { clientKeyBase64 = Convert.ToBase64String(key) });
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                throw new Core.SignInExpiredException();
             response.EnsureSuccessStatusCode();
             Current.ProtectedClientKey = Convert.ToBase64String(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
             Save();

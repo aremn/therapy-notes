@@ -37,7 +37,7 @@ namespace AudioRecorderTrayApp.Services
             {
                 try
                 {
-                    var audio = JsonSerializer.Deserialize<RecordedAudio>(PrivateFile.Read(path)!)!;
+                    var audio = JsonSerializer.Deserialize<RecordedAudio>(PrivateFile.Read(path) ?? throw new FileNotFoundException(null, path))!;
                     taken.Add(new UnfinishedRecording(path, audio, Claim(path)));
                 }
                 catch (Exception ex) when (ex is IOException or CryptographicException or JsonException)

@@ -61,6 +61,11 @@ def test_a_word_on_the_border_is_neither_lost_nor_doubled(monkeypatch, first, se
             [word("да", 0.84, 0.92), word("да", 1, 1.08)],
             ["да", "да"],
         ),
+        (
+            [word("да", 28.68, 28.76), word("да", 28.84, 28.92)],
+            [word("да", 0.68, 0.76), word("да", 0.92, 1)],
+            ["да", "да"],
+        ),
     ],
 )
 def test_a_word_said_twice_where_two_parts_meet_is_kept_twice(monkeypatch, first, second, expected):

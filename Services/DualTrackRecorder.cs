@@ -14,6 +14,7 @@ namespace AudioRecorderTrayApp.Services
         private WasapiLoopbackCapture? _loopback;
         private WaveFileWriter? _micWriter;
         private WaveFileWriter? _loopWriter;
+        private readonly object _files = new();
         private readonly Stopwatch _sw = new();
         private int _interrupted;
         private readonly TaskCompletionSource _micStopped = new(), _loopbackStopped = new();
@@ -50,8 +51,8 @@ namespace AudioRecorderTrayApp.Services
             _micWriter = OpenTrack(micPath, _mic.WaveFormat);
             _loopWriter = OpenTrack(systemPath, _loopback.WaveFormat);
             Logger.Info($"Formats: mic={_mic.WaveFormat}, loop={_loopback.WaveFormat}");
-            _mic.DataAvailable += (_, a) => Write(_micWriter, a);
-            _loopback.DataAvailable += (_, a) => Write(_loopWriter, a);
+            _mic.DataAvailable += (_, a) => Write(() => _micWriter, a);
+            _loopback.DataAvailable += (_, a) => Write(() => _loopWriter, a);
             _mic.RecordingStopped += (_, a) =>
             {
                 _micStopped.TrySetResult();
@@ -69,12 +70,16 @@ namespace AudioRecorderTrayApp.Services
             return Task.FromResult((micPath, systemPath));
         }
 
-        private void Write(WaveFileWriter? writer, WaveInEventArgs audio)
+        private void Write(Func<WaveFileWriter?> track, WaveInEventArgs audio)
         {
             try
             {
-                if (writer != null)
-                    Append(writer, audio.Buffer, audio.BytesRecorded);
+                // A device can still send audio while the files are being closed.
+                lock (_files)
+                {
+                    if (track() is { } writer)
+                        Append(writer, audio.Buffer, audio.BytesRecorded);
+                }
             }
             catch (Exception ex)
             {
@@ -142,10 +147,13 @@ namespace AudioRecorderTrayApp.Services
 
         private void DisposeWriters()
         {
-            Close(_micWriter);
-            Close(_loopWriter);
-            _micWriter = null;
-            _loopWriter = null;
+            lock (_files)
+            {
+                Close(_micWriter);
+                Close(_loopWriter);
+                _micWriter = null;
+                _loopWriter = null;
+            }
         }
 
         private void DisposeCaptures()
