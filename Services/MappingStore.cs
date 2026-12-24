@@ -12,5 +12,7 @@ namespace AudioRecorderTrayApp.Services
 
         public static Dictionary<string, string>? Load(string sessionId) =>
             PrivateFile.Read(PathOf(sessionId)) is { } json ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) : null;
+
+        public static void Delete(string sessionId) => System.IO.File.Delete(PathOf(sessionId));
     }
 }

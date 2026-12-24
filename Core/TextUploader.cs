@@ -73,7 +73,7 @@ namespace AudioRecorderTrayApp
                     return localId;
                 }
 
-                RemoteLinkStore.MoveToRemoteId(localId, remoteId);
+                SessionMove.ToRemoteId(localId, remoteId);
                 return remoteId;
             }
             catch (Exception ex)

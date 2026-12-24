@@ -23,14 +23,14 @@ namespace AudioRecorderTrayApp
             Chat.OpenChanged += ResizeChat;
             TextUploader.AnalysisCompleted += OnAnalysisCompleted;
             TextUploader.AnalysisFailed += OnAnalysisFailed;
-            RemoteLinkStore.Linked += OnRemoteLinked;
+            SessionMove.Moved += OnSessionMoved;
             ThemeManager.ThemeChanged += OnThemeChanged;
             Unloaded += (_, _) =>
             {
                 _waiting.Cancel();
                 TextUploader.AnalysisCompleted -= OnAnalysisCompleted;
                 TextUploader.AnalysisFailed -= OnAnalysisFailed;
-                RemoteLinkStore.Linked -= OnRemoteLinked;
+                SessionMove.Moved -= OnSessionMoved;
                 ThemeManager.ThemeChanged -= OnThemeChanged;
             };
 
@@ -109,7 +109,7 @@ namespace AudioRecorderTrayApp
                 _ = ShowAnalysisAsync();
         });
 
-        private void OnRemoteLinked(string localId, string remoteId) => Dispatcher.InvokeAsync(() =>
+        private void OnSessionMoved(string localId, string remoteId) => Dispatcher.InvokeAsync(() =>
         {
             if (!string.Equals(localId, _sessionId, StringComparison.OrdinalIgnoreCase))
                 return;

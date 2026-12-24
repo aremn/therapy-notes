@@ -8,5 +8,7 @@ namespace AudioRecorderTrayApp.Services
         public static void Save(string sessionId, string json) => PrivateFile.Write(PathOf(sessionId), json);
 
         public static string? Load(string sessionId) => PrivateFile.Read(PathOf(sessionId));
+
+        public static void Delete(string sessionId) => System.IO.File.Delete(PathOf(sessionId));
     }
 }

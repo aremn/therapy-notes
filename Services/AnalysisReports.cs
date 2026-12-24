@@ -38,8 +38,7 @@ namespace AudioRecorderTrayApp.Services
         {
             try
             {
-                var remoteId = RemoteLinkStore.Load(sessionId);
-                var json = AnalysisStore.Load(string.IsNullOrWhiteSpace(remoteId) ? sessionId : remoteId);
+                var json = AnalysisStore.Load(sessionId);
                 if (string.IsNullOrWhiteSpace(json))
                     return null;
                 using var document = JsonDocument.Parse(json);

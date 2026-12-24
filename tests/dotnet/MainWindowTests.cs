@@ -15,13 +15,13 @@ using Xunit;
 public sealed class MainWindowTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;
-    private readonly (string Root, string Sessions) _original = (PrivateFile.Root, SessionStore.FilePath);
+    private readonly string _originalRoot = PrivateFile.Root;
 
-    public MainWindowTests() => (PrivateFile.Root, SessionStore.FilePath) = (_folder, Path.Combine(_folder, "sessions.json"));
+    public MainWindowTests() => PrivateFile.Root = _folder;
 
     public void Dispose()
     {
-        (PrivateFile.Root, SessionStore.FilePath) = _original;
+        PrivateFile.Root = _originalRoot;
         Directory.Delete(_folder, recursive: true);
     }
 

@@ -9,13 +9,13 @@ using Xunit;
 public sealed class SessionStoreTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;
-    private readonly string _originalPath = SessionStore.FilePath;
+    private readonly string _originalRoot = PrivateFile.Root;
 
-    public SessionStoreTests() => SessionStore.FilePath = Path.Combine(_folder, "sessions", "sessions.json");
+    public SessionStoreTests() => PrivateFile.Root = _folder;
 
     public void Dispose()
     {
-        SessionStore.FilePath = _originalPath;
+        PrivateFile.Root = _originalRoot;
         Directory.Delete(_folder, recursive: true);
     }
 

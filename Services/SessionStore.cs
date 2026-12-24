@@ -30,9 +30,7 @@ namespace AudioRecorderTrayApp.Services
         private static readonly object Gate = new();
         private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-        internal static string FilePath { get; set; } = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "AudioRecorderTrayApp", "sessions", "sessions.json");
+        internal static string FilePath => Path.Combine(PrivateFile.Root, "sessions", "sessions.json");
 
         public static IReadOnlyList<SessionMeta> LoadAll()
         {
