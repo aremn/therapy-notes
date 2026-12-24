@@ -14,32 +14,11 @@ namespace AudioRecorderTrayApp.Services
             public AnonymizationService.Mapping Mapping { get; set; } = new();
         }
 
-        public static Task<Result> BuildAsync(IEnumerable<SpeakerSegment> therapistSegments, IEnumerable<SpeakerSegment> clientSegments, System.Threading.CancellationToken ct = default) => BuildAsync(therapistSegments, clientSegments, isAdminFlow: false, ct);
-        public static async Task<Result> BuildAsync(IEnumerable<SpeakerSegment> therapistSegments, IEnumerable<SpeakerSegment> clientSegments, bool isAdminFlow, System.Threading.CancellationToken ct = default)
+        public static async Task<Result> BuildAsync(IEnumerable<SpeakerSegment> therapistSegments, IEnumerable<SpeakerSegment> clientSegments, System.Threading.CancellationToken ct = default)
         {
             var merged = DiarizationService.MergeTimeline(therapistSegments, clientSegments);
-            if (AppSettings.Current.NatashaWholeText)
-            {
-                var bulk = await AnonymizationService.AnonymizeWholeTextAsync(merged, ct).ConfigureAwait(false);
-                return new Result
-                {
-                    Segments = bulk.segments,
-                    PlainText = bulk.plainText,
-                    Mapping = bulk.mapping
-                };
-            }
-            else
-            {
-                var mapping = new AnonymizationService.Mapping();
-                var anon = await AnonymizationService.AnonymizeSegmentsAsync(merged, mapping, ct).ConfigureAwait(false);
-                var text = DialogueFormatter.ToPlainText(anon);
-                return new Result
-                {
-                    Segments = anon,
-                    PlainText = text,
-                    Mapping = mapping
-                };
-            }
+            var (segments, plainText, mapping) = await AnonymizationService.AnonymizeWholeTextAsync(merged, ct).ConfigureAwait(false);
+            return new Result { Segments = segments, PlainText = plainText, Mapping = mapping };
         }
     }
 }

@@ -57,12 +57,7 @@ namespace AudioRecorderTrayApp
                     throw new Exception("Пользователь не аутентифицирован.");
                 if (string.IsNullOrWhiteSpace(rawText))
                     return;
-                var anonymizedText = rawText;
-                if (AppSettings.Current.NumberTranscriptForLLM)
-                {
-                    anonymizedText = NumberLines(anonymizedText);
-                }
-
+                var anonymizedText = NumberLines(rawText);
                 var clientKey = await AppSettings.GetOrCreateClientKeyAsync();
                 var enc = EncryptString(anonymizedText ?? string.Empty, clientKey);
                 var payload = new

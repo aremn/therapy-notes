@@ -118,19 +118,6 @@ namespace AudioRecorderTrayApp.Services
             };
         }
 
-        public static async Task<List<SpeakerSegment>> AnonymizeSegmentsAsync(IEnumerable<SpeakerSegment> segments, Mapping mapping, CancellationToken ct = default)
-        {
-            var result = new List<SpeakerSegment>();
-            foreach (var s in segments)
-            {
-                var text = s.Text ?? string.Empty;
-                var anon = await ApplyNatashaAndBuildMappingAsync(text, mapping, ct).ConfigureAwait(false);
-                result.Add(new SpeakerSegment { Speaker = s.Speaker, Start = s.Start, End = s.End, Text = anon });
-            }
-
-            return result;
-        }
-
         public static async Task<(List<SpeakerSegment> segments, string plainText, Mapping mapping)> AnonymizeWholeTextAsync(IEnumerable<SpeakerSegment> mergedSegments, CancellationToken ct = default)
         {
             var mapping = new Mapping();

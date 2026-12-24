@@ -36,7 +36,6 @@
         <TextBox x:Name="OutputBox" Grid.Row="1" Margin="0,8,0,8" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
           <Button Content="Загрузить" Click="Load_Click" Margin="0,0,8,0" />
-          <Button Content="Открыть папку" Click="OpenFolder_Click" />
         </StackPanel>
       </Grid>
     </Grid>

@@ -1,6 +1,4 @@
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Text.Json;
 using System.Text.Encodings.Web;
 using System.Windows;
@@ -52,20 +50,6 @@ namespace AudioRecorderTrayApp
             catch (Exception ex)
             {
                 OutputBox.Text = $"Ошибка: {ex.Message}";
-            }
-        }
-
-        private void OnOpenFolderClick(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var dir = MappingStore.RootPath;
-                if (!Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
-            }
-            catch
-            {
             }
         }
 

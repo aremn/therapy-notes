@@ -1,6 +1,4 @@
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using AudioRecorderTrayApp.Services;
 
@@ -75,19 +73,6 @@ namespace AudioRecorderTrayApp
             catch (Exception ex)
             {
                 OutputBox.Text = ex.Message;
-            }
-        }
-
-        private void OpenFolder_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var dir = DialogueStore.RootPath;
-                Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
-            }
-            catch
-            {
             }
         }
 

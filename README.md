@@ -88,4 +88,4 @@ A language model wrote the sessions and marked the personal data in them, so rea
 ## Limits
 
 - Redaction misses about one item in thirteen in the measurement above. It lowers the risk but does not make text anonymous.
-- The alias map is an unencrypted JSON file in the user's profile. It relies on Windows account and disk protection.
+- Texts, names and reports of sessions are encrypted on the computer for the Windows user (DPAPI). Session titles and the client list are not, and a program started by the same user can read everything. The recording is a plain WAV file until its transcript is saved.

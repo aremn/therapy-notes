@@ -25,20 +25,7 @@ namespace AudioRecorderTrayApp
         public double SystemVolume { get; set; } = 1.0;
         public bool AutoRecordOnCall { get; set; } = false;
         public System.Windows.Point? IndicatorPosition { get; set; }
-        public bool EncryptMetadata { get; set; } = true;
         public string? ProtectedClientKey { get; set; }
-
-        [JsonIgnore]
-        public bool EncryptAudio => true;
-
-        [JsonIgnore]
-        public bool RedactTranscripts => true;
-
-        [JsonIgnore]
-        public bool NatashaWholeText => true;
-
-        [JsonIgnore]
-        public bool NumberTranscriptForLLM => true;
 
         public string PythonPath { get; set; } = ".venv\\Scripts\\python.exe";
         public string EnhancerScript { get; set; } = "enhancer.py";

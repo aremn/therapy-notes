@@ -25,7 +25,7 @@ namespace AudioRecorderTrayApp
 
         public static Supabase.Client Supabase { get; private set; } = null !;
 
-        private static readonly string _sessionFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AudioRecorderTrayApp", "session.json");
+        private static string SignInPath => Services.PrivateFile.PathOf("", "session");
         private static bool _isShowingFatalError = false;
         protected override async void OnStartup(StartupEventArgs e)
         {
@@ -42,6 +42,7 @@ namespace AudioRecorderTrayApp
                     ShowFatalError(args.Exception, "Dispatcher");
             };
             Exit += OnAppExit;
+            Services.OldFiles.Encrypt();
             AppSettings.Load();
             var themeName = AppSettings.Current.Theme;
             var theme = themeName switch
@@ -68,7 +69,6 @@ namespace AudioRecorderTrayApp
                         return;
                     }
 
-                    await SaveSession(Supabase.Auth.CurrentSession);
                 }
 
                 var mainWindow = new MainWindow();
@@ -88,53 +88,20 @@ namespace AudioRecorderTrayApp
         {
         }
 
-        public static async Task SaveSession(Session? session)
+        public static void SaveSession(Session session) => Services.PrivateFile.Write(SignInPath, JsonSerializer.Serialize(session));
+
+        private static async Task LoadSession()
         {
-            if (session == null)
-                return;
             try
             {
-                var json = JsonSerializer.Serialize(session);
-                Directory.CreateDirectory(Path.GetDirectoryName(_sessionFilePath)!);
-                await File.WriteAllTextAsync(_sessionFilePath, json);
+                if (Services.PrivateFile.Read(SignInPath) is { } json
+                    && JsonSerializer.Deserialize<Session>(json) is { AccessToken.Length: > 0, RefreshToken.Length: > 0 } session)
+                    await Supabase.Auth.SetSession(session.AccessToken, session.RefreshToken);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Ошибка сохранения сессии: {ex.Message}");
-            }
-        }
-
-        public static async Task LoadSession()
-        {
-            try
-            {
-                if (File.Exists(_sessionFilePath))
-                {
-                    var json = await File.ReadAllTextAsync(_sessionFilePath);
-                    var session = JsonSerializer.Deserialize<Session>(json);
-                    if (session != null && !string.IsNullOrEmpty(session.AccessToken) && !string.IsNullOrEmpty(session.RefreshToken))
-                    {
-                        await Supabase.Auth.SetSession(session.AccessToken, session.RefreshToken);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Ошибка загрузки сессии: {ex.Message}");
-            }
-        }
-
-        public static void ClearSession()
-        {
-            try
-            {
-                if (File.Exists(_sessionFilePath))
-                {
-                    File.Delete(_sessionFilePath);
-                }
-            }
-            catch
-            {
+                // The user signs in again.
+                Services.Logger.Warn($"The saved sign-in was not accepted: {ex.Message}");
             }
         }
 
