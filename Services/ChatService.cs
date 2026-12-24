@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using AudioRecorderTrayApp.Models;
 
 namespace AudioRecorderTrayApp.Services
 {
@@ -17,6 +18,21 @@ namespace AudioRecorderTrayApp.Services
         {
             public string? answer { get; set; }
             public string? error { get; set; }
+        }
+
+        public static async Task<List<ChatMessage>> LoadHistoryAsync(string sessionId)
+        {
+            if (!Guid.TryParse(sessionId, out var id))
+                return [];
+            var response = await App.Supabase.From<ChatMessageDto>()
+                .Select("role, content")
+                .Filter("transcription_id", Postgrest.Constants.Operator.Equals, id.ToString())
+                .Order("created_at", Postgrest.Constants.Ordering.Ascending)
+                .Get();
+            var names = MappingStore.Load(sessionId);
+            return response.Models
+                .Select(row => new ChatMessage { IsMine = row.Role == "user", Text = MappingUtils.ApplyReverseMapping(row.Content, names) })
+                .ToList();
         }
 
         /// <summary>Asks about a session. Names in the question leave this computer as aliases, and the answer gets them back.</summary>

@@ -6,6 +6,7 @@
              xmlns:oxy="http://oxyplot.org/wpf"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:local="clr-namespace:AudioRecorderTrayApp"
+             xmlns:models="clr-namespace:AudioRecorderTrayApp.Models"
              mc:Ignorable="d" 
              d:DesignHeight="1200" d:DesignWidth="1000"
              Background="{DynamicResource AppBackground}">
@@ -40,70 +41,58 @@
             <Setter Property="Margin" Value="10"/>
         </Style>
 
-        <Style x:Key="ChatInputTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource MaterialDesignTextBox}">
-            <Setter Property="Padding" Value="2,0,0,0"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="materialDesign:TextFieldAssist.DecorationVisibility" Value="Collapsed"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-        </Style>
-        
-
-        <DataTemplate x:Key="ChatMessageTemplate" DataType="{x:Type local:SessionReportView+ChatMessage}">
-            <Border HorizontalAlignment="{Binding Alignment}"
-                    MaxWidth="400" Margin="5" CornerRadius="10" Padding="10">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding Alignment}" Value="Left">
-                                <Setter Property="Background" Value="{DynamicResource ChatTherapistBackgroundBrush}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Alignment}" Value="Right">
-                                <Setter Property="Background" Value="{DynamicResource ChatClientBackgroundBrush}"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                
-                <Grid>
-                    <StackPanel>
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsThinking}" Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
-                        <TextBlock Text="{Binding Author}" FontWeight="Bold" 
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
-                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" 
-                                   Foreground="{DynamicResource TextSecondary}"/>
-                    </StackPanel>
-                    
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsThinking}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
-                        <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}" 
-                                     Value="0" IsIndeterminate="True" 
-                                     Width="16" Height="16" Margin="0,0,10,0"
-                                     Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock Text="Ассистент думает..." VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextSecondary}" FontStyle="Italic"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
+        <DataTemplate x:Key="SectionTemplate" DataType="{x:Type local:SessionReportView+Section}">
+            <StackPanel>
+                <TextBlock Text="{Binding Title}" Style="{StaticResource SubHeaderStyle}"/>
+                <ItemsControl ItemsSource="{Binding Items}" Tag="{Binding HasBullets}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="12,0,0,4">
+                                <TextBlock x:Name="Bullet" Text="•" Margin="0,0,8,0" Foreground="{DynamicResource AnalysisBodyTextBrush}"/>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource AnalysisBodyTextBrush}"/>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="False">
+                                    <Setter TargetName="Bullet" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </DataTemplate>
-        
+
+        <DataTemplate x:Key="TranscriptLineTemplate" DataType="{x:Type models:TranscriptLine}">
+            <Border x:Name="Bubble" Margin="0,0,0,8" Padding="12" CornerRadius="8"
+                    BorderBrush="{DynamicResource AccentColorBrush}" Background="{DynamicResource ChatClientBackgroundBrush}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                        <TextBlock x:Name="Time" Text="{Binding Time, StringFormat='[{0}]'}" FontSize="11" FontWeight="SemiBold"
+                                   Margin="0,0,6,0" Foreground="{DynamicResource TextSecondary}"/>
+                        <materialDesign:PackIcon x:Name="Icon" Kind="Account" Width="12" Height="12" Margin="0,0,4,0"
+                                                 Foreground="{DynamicResource ChatClientAccentBrush}"/>
+                        <TextBlock x:Name="Speaker" Text="Клиент" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource ChatClientAccentBrush}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="20" Foreground="{DynamicResource TextPrimary}"/>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsTherapist}" Value="True">
+                    <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource ChatTherapistBackgroundBrush}"/>
+                    <Setter TargetName="Icon" Property="Kind" Value="AccountTie"/>
+                    <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource ChatTherapistAccentBrush}"/>
+                    <Setter TargetName="Speaker" Property="Text" Value="Терапевт"/>
+                    <Setter TargetName="Speaker" Property="Foreground" Value="{DynamicResource ChatTherapistAccentBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Time}" Value="{x:Null}">
+                    <Setter TargetName="Time" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="2"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>
@@ -117,13 +106,14 @@
               HorizontalAlignment="Center" VerticalAlignment="Stretch"
               ResizeBehavior="PreviousAndNext"/>
 
-        <Grid Grid.Column="0" x:Name="LeftColumnGrid">
+        <Grid Grid.Column="0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>   
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto"/>  
+                <RowDefinition Height="Auto" x:Name="ChatRow"/>
             </Grid.RowDefinitions>
             
+            <TextBlock Grid.Row="0" x:Name="AnalysisStatusText" Style="{StaticResource PlaceholderTextStyle}" VerticalAlignment="Center"/>
             <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="DetailsPanel" Margin="20,10,10,10">
                     <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Резюме сессии" Style="{StaticResource SectionHeaderStyle}"/><TextBlock x:Name="SummaryText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/></StackPanel></Border>
@@ -134,7 +124,7 @@
                                 <ItemsControl x:Name="KeyTopicsList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid Margin="0,0,0,8" MouseLeftButtonUp="KeyTopicItem_MouseLeftButtonUp" Cursor="Hand">
+                                            <Grid Margin="0,0,0,8" Background="Transparent" MouseLeftButtonUp="KeyTopic_Click" Cursor="Hand">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" SharedSizeGroup="TopicTimestamp"/>
                                                     <ColumnDefinition Width="8"/>
@@ -153,7 +143,7 @@
                     <Border Style="{StaticResource CardBorderStyle}">
                         <StackPanel>
                             <TextBlock Text="Динамика эмоций" Style="{StaticResource SectionHeaderStyle}"/>
-                            <WrapPanel x:Name="EmotionsLegendPanel" Margin="0,0,0,6" Visibility="{Binding Visibility, ElementName=EmotionsPlot}">
+                            <WrapPanel Margin="0,0,0,6" Visibility="{Binding Visibility, ElementName=EmotionsPlot}">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
                                     <Ellipse Width="10" Height="10" Fill="#FFB74D" VerticalAlignment="Center"/>
                                     <TextBlock Text="Страх/Тревога" Margin="6,0,0,0" Foreground="{DynamicResource TextPrimary}"/>
@@ -179,9 +169,9 @@
                             <TextBlock x:Name="EmotionInterpretationText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ клиента" Style="{StaticResource SectionHeaderStyle}"/><StackPanel x:Name="ClientAnalysisPanel"/></StackPanel></Border>
-                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ сессии" Style="{StaticResource SectionHeaderStyle}"/><StackPanel x:Name="SessionAnalysisPanel"/></StackPanel></Border>
-                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ работы терапевта" Style="{StaticResource SectionHeaderStyle}"/><StackPanel x:Name="TherapistAnalysisPanel"/><StackPanel x:Name="SpeechBalancePanel" Visibility="Collapsed"><TextBlock Text="Баланс речи (Клиент/Терапевт):" Style="{StaticResource SubHeaderStyle}"/><Grid Height="24" Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ClientSpeechColumn" Width="60*"/><ColumnDefinition x:Name="TherapistSpeechColumn" Width="40*"/></Grid.ColumnDefinitions><Border Grid.Column="0" Background="{DynamicResource ChatClientAccentBrush}" CornerRadius="4,0,0,4"><TextBlock x:Name="ClientSpeechText" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="White" FontWeight="Bold"/></Border><Border Grid.Column="1" Background="{DynamicResource ChatTherapistAccentBrush}" CornerRadius="0,4,4,0"><TextBlock x:Name="TherapistSpeechText" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="White" FontWeight="Bold"/></Border></Grid></StackPanel></StackPanel></Border>
+                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ клиента" Style="{StaticResource SectionHeaderStyle}"/><ItemsControl x:Name="ClientAnalysisItems" ItemTemplate="{StaticResource SectionTemplate}"/></StackPanel></Border>
+                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ сессии" Style="{StaticResource SectionHeaderStyle}"/><ItemsControl x:Name="SessionAnalysisItems" ItemTemplate="{StaticResource SectionTemplate}"/></StackPanel></Border>
+                    <Border Style="{StaticResource CardBorderStyle}"><StackPanel><TextBlock Text="Анализ работы терапевта" Style="{StaticResource SectionHeaderStyle}"/><ItemsControl x:Name="TherapistAnalysisItems" ItemTemplate="{StaticResource SectionTemplate}"/><StackPanel x:Name="SpeechBalancePanel" Visibility="Collapsed"><TextBlock Text="Баланс речи (Клиент/Терапевт):" Style="{StaticResource SubHeaderStyle}"/><Grid Height="24" Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ClientSpeechColumn" Width="60*"/><ColumnDefinition x:Name="TherapistSpeechColumn" Width="40*"/></Grid.ColumnDefinitions><Border Grid.Column="0" Background="{DynamicResource ChatClientAccentBrush}" CornerRadius="4,0,0,4"><TextBlock x:Name="ClientSpeechText" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="White" FontWeight="Bold"/></Border><Border Grid.Column="1" Background="{DynamicResource ChatTherapistAccentBrush}" CornerRadius="0,4,4,0"><TextBlock x:Name="TherapistSpeechText" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="White" FontWeight="Bold"/></Border></Grid></StackPanel></StackPanel></Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -190,104 +180,14 @@
                             ResizeBehavior="PreviousAndNext"
                             x:Name="ChatSplitter" Visibility="Collapsed"/>
             
-            <Grid Grid.Row="2">
-                <Border Background="{DynamicResource CardBackground}"
-                        x:Name="ChatPanel" Visibility="Collapsed"
-                        BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,1,0,0">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <Border Grid.Row="0" Background="{DynamicResource BackgroundTertiary}" Padding="10,5">
-                            <Grid>
-                                <TextBlock Text="Ассистент" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <Button HorizontalAlignment="Right" Click="ToggleChatButton_Click" ToolTip="Свернуть чат" Style="{StaticResource MaterialDesignFlatButton}">
-                                    <materialDesign:PackIcon Kind="ChevronDown" Foreground="{DynamicResource TextSecondary}"/>
-                                </Button>
-                            </Grid>
-                        </Border>
-
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="5" x:Name="ChatScrollViewer">
-                            <ItemsControl x:Name="ChatHistoryItems" 
-                                          ItemTemplate="{StaticResource ChatMessageTemplate}"/>
-                        </ScrollViewer>
-
-                        <Border Grid.Row="2" Padding="10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderColor}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <Grid Grid.Column="0">
-                                    <TextBox x:Name="QuestionTextBox"
-                                             Style="{StaticResource ChatInputTextBoxStyle}"
-                                             KeyDown="QuestionTextBox_KeyDown"
-                                             TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="100"
-                                             VerticalScrollBarVisibility="Auto"
-                                             Foreground="{DynamicResource TextPrimary}"
-                                             BorderBrush="{DynamicResource BorderColor}"
-                                             CaretBrush="{DynamicResource TextPrimary}"
-                                             Background="Transparent"/> 
-
-                                    <TextBlock x:Name="QuestionPlaceholder" Text="Задайте вопрос..." 
-                                               IsHitTestVisible="False"
-                                               Foreground="{DynamicResource TextSecondary}"
-                                               VerticalAlignment="Center"
-                                               Margin="2,0,0,0"> 
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Text, ElementName=QuestionTextBox}" Value="">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Text, ElementName=QuestionTextBox}" Value="{x:Null}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsFocused, ElementName=QuestionTextBox}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Grid>
-
-                                <Button x:Name="SendQuestionButton" Grid.Column="1"
-                                        Style="{StaticResource MaterialDesignFlatButton}"
-                                        ToolTip="Отправить сообщение (Ctrl + Enter)"
-                                        Margin="10,0,0,0"
-                                        Click="SendQuestionButton_Click">
-                                    <TextBlock Text="Отправить" Foreground="{DynamicResource AccentColorBrush}" FontWeight="Medium"/>
-                                </Button>
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <Border x:Name="MinimizedChatBar" Background="{DynamicResource CardBackground}"
-                        BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,1,0,0"
-                        Height="40" VerticalAlignment="Bottom"
-                        Visibility="Visible" Cursor="Hand"
-                        MouseUp="ToggleChatButton_Click">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="15,0">
-                        <materialDesign:PackIcon Kind="ChatQuestion" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,0"/>
-                        <TextBlock Text="Открыть чат с ассистентом" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
-                        <materialDesign:PackIcon Kind="ChevronUp" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" Margin="10,0,0,0"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
+            <local:SessionChatView Grid.Row="2" x:Name="Chat"/>
         </Grid>
         
     <Border Grid.Column="2" Margin="10,10,10,10" Padding="10" Background="Transparent">
             <DockPanel>
                 <TextBlock Text="Транскрипт сессии" DockPanel.Dock="Top" Style="{StaticResource SectionHeaderStyle}" Margin="5,5,5,10"/>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="TranscriptScrollViewer">
-                    <StackPanel x:Name="TranscriptPanel"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="TranscriptItems" ItemTemplate="{StaticResource TranscriptLineTemplate}"/>
                 </ScrollViewer>
             </DockPanel>
         </Border>
