@@ -176,6 +176,18 @@ public sealed class RecordingControllerTests : IDisposable
     }
 
     [Fact]
+    public void Track_without_sound_can_be_read_when_the_program_ended_without_closing_it()
+    {
+        var path = Path.Combine(_folder, "track.wav");
+        using var writer = DualTrackRecorder.OpenTrack(path, WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2));
+
+        var converted = Path.Combine(_folder, "converted.wav");
+        TranscriptionService.ConvertForModel(CopyOfOpen(path), converted);
+        using var reader = new WaveFileReader(converted);
+        Assert.Equal(TimeSpan.Zero, reader.TotalTime);
+    }
+
+    [Fact]
     public void Track_can_be_read_when_the_program_ended_without_closing_it()
     {
         var path = Path.Combine(_folder, "track.wav");
@@ -184,12 +196,17 @@ public sealed class RecordingControllerTests : IDisposable
         for (var i = 0; i < 12; i++)
             DualTrackRecorder.Append(writer, second, second.Length);
 
-        // What a crash leaves on the disk.
-        var left = Path.Combine(_folder, "left.wav");
-        using (var open = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        using (var copy = File.Create(left))
-            open.CopyTo(copy);
-        using var reader = new WaveFileReader(left);
+        using var reader = new WaveFileReader(CopyOfOpen(path));
         Assert.InRange(reader.TotalTime.TotalSeconds, 10, 12);
+    }
+
+    /// <summary>What a crash leaves on the disk.</summary>
+    private string CopyOfOpen(string path)
+    {
+        var left = Path.Combine(_folder, "left.wav");
+        using var open = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var copy = File.Create(left);
+        open.CopyTo(copy);
+        return left;
     }
 }

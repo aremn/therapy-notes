@@ -47,8 +47,8 @@ namespace AudioRecorderTrayApp.Services
 
             _mic = micDevice != null ? new WasapiCapture(micDevice) : new WasapiCapture();
             _loopback = new WasapiLoopbackCapture();
-            _micWriter = new WaveFileWriter(micPath, _mic.WaveFormat);
-            _loopWriter = new WaveFileWriter(systemPath, _loopback.WaveFormat);
+            _micWriter = OpenTrack(micPath, _mic.WaveFormat);
+            _loopWriter = OpenTrack(systemPath, _loopback.WaveFormat);
             Logger.Info($"Formats: mic={_mic.WaveFormat}, loop={_loopback.WaveFormat}");
             _mic.DataAvailable += (_, a) => Write(_micWriter, a);
             _loopback.DataAvailable += (_, a) => Write(_loopWriter, a);
@@ -80,6 +80,15 @@ namespace AudioRecorderTrayApp.Services
             {
                 Interrupt(ex);
             }
+        }
+
+        /// <summary>Saves the header at once. While the computer plays nothing, the system track gets no data, and
+        /// after a crash an empty file would stop the recovery of the microphone track too.</summary>
+        internal static WaveFileWriter OpenTrack(string path, WaveFormat format)
+        {
+            var track = new WaveFileWriter(path, format);
+            track.Flush();
+            return track;
         }
 
         /// <summary>Completes the file every few seconds, so a crash loses only the last of them.</summary>
