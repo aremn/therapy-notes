@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using AudioRecorderTrayApp.Models;
 
 namespace AudioRecorderTrayApp.Services
@@ -92,10 +93,28 @@ namespace AudioRecorderTrayApp.Services
         {
             lock (Gate)
             {
-                var sessions = Read();
-                change(sessions);
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(sessions, Options));
+                // Another copy of the program may be changing the list as well.
+                using var others = new Mutex(false, @"Local\AudioRecorderTrayApp.sessions");
+                try
+                {
+                    others.WaitOne();
+                }
+                catch (AbandonedMutexException)
+                {
+                    // That copy crashed. The file is replaced as a whole, so it is intact, and the mutex is ours.
+                }
+
+                try
+                {
+                    var sessions = Read();
+                    change(sessions);
+                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                    AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(sessions, Options));
+                }
+                finally
+                {
+                    others.ReleaseMutex();
+                }
             }
 
             SessionsChanged?.Invoke();

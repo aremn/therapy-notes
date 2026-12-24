@@ -34,6 +34,17 @@ public class AnonymizationTests
     }
 
     [Fact]
+    public void A_bracket_inside_an_address_does_not_end_the_tag()
+    {
+        var mapping = new AnonymizationService.Mapping();
+
+        var result = AnonymizationService.ReplaceTags(@"[URL: https://a.org/?patient[id\]=847\\1] и [PER: Анна]", mapping);
+
+        Assert.Equal("[URL_1] и [PERSON_1]", result);
+        Assert.Equal(@"https://a.org/?patient[id]=847\1", mapping.Originals()["URL_1"]);
+    }
+
+    [Fact]
     public void Question_uses_the_aliases_of_the_session()
     {
         var mapping = AnonymizationService.Mapping.FromAliases(new Dictionary<string, string> { ["PERSON_1"] = "Иван Петров", ["PERSON_2"] = "Анна" });
@@ -89,6 +100,16 @@ public class AnonymizationTests
             segments.Where(s => s.Speaker == "therapist"), segments.Where(s => s.Speaker == "client"));
 
         Assert.Equal(["Спали?", "Да.", "А вчера?", "Да."], merged.Select(s => s.Text));
+    }
+
+    [Fact]
+    public void The_same_answer_to_the_next_question_is_kept()
+    {
+        var merged = DiarizationService.MergeTimeline(
+            [new() { Speaker = "therapist", Text = "вы уверены", Start = 0.5, End = 1.5 }],
+            [new() { Speaker = "client", Text = "да", Start = 0, End = 0.3 }, new() { Speaker = "client", Text = "да", Start = 2, End = 2.08 }]);
+
+        Assert.Equal(["да", "вы уверены", "да"], merged.Select(s => s.Text));
     }
 
     [Fact]

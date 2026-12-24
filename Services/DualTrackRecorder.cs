@@ -78,7 +78,10 @@ namespace AudioRecorderTrayApp.Services
                 lock (_files)
                 {
                     if (track() is { } writer)
+                    {
+                        FillGap(writer, _sw.Elapsed, audio.BytesRecorded);
                         Append(writer, audio.Buffer, audio.BytesRecorded);
+                    }
                 }
             }
             catch (Exception ex)
@@ -104,6 +107,21 @@ namespace AudioRecorderTrayApp.Services
             track.Write(buffer, 0, count);
             if (track.Length / portion != before)
                 track.Flush();
+        }
+
+        /// <summary>
+        /// While the computer plays nothing, the system track gets no data. Without silence in its place, the
+        /// client's words would move to an earlier time and stand before the questions they answer.
+        /// </summary>
+        internal static void FillGap(WaveFileWriter track, TimeSpan recorded, int incoming)
+        {
+            var format = track.WaveFormat;
+            var missing = (long)(recorded.TotalSeconds * format.AverageBytesPerSecond) - track.Length - incoming;
+            if (missing < format.AverageBytesPerSecond / 2) // buffers always arrive a little late
+                return;
+            var second = new byte[format.AverageBytesPerSecond];
+            for (missing -= missing % format.BlockAlign; missing > 0; missing -= second.Length)
+                Append(track, second, (int)Math.Min(missing, second.Length));
         }
 
         private void Interrupt(Exception? error)

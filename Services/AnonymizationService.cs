@@ -94,13 +94,13 @@ namespace AudioRecorderTrayApp.Services
             return ReplaceTags(redacted, mapping);
         }
 
-        /// <summary>Replaces every "[KIND: original]" tag with a numbered alias.</summary>
+        /// <summary>Replaces every "[KIND: original]" tag with a numbered alias. Inside, "]" and "\" follow a "\".</summary>
         public static string ReplaceTags(string redacted, Mapping mapping)
         {
-            return Regex.Replace(redacted, @"\[(PER|ORG|LOC|EMAIL|PHONE|URL|DATE|ADDRESS):([^\]]+)\]", m =>
+            return Regex.Replace(redacted, @"\[(PER|ORG|LOC|EMAIL|PHONE|URL|DATE|ADDRESS):((?:[^\]\\]|\\.)+)\]", m =>
             {
                 var kind = MapKind(m.Groups[1].Value);
-                var surface = m.Groups[2].Value.Trim();
+                var surface = Regex.Replace(m.Groups[2].Value, @"\\(.)", "$1").Trim();
                 if (string.IsNullOrEmpty(surface))
                     return m.Value;
                 var alias = mapping.GetOrAdd(surface, kind);

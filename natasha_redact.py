@@ -25,6 +25,8 @@ NAME_TAGS = {"Name": "PER", "Patr": "PER", "Surn": "PER", "Geox": "LOC", "Orgn":
 # The share of dictionary readings that must be names. "Вера" is usually faith, "Игорь" is not.
 MIN_NAME_SCORE = 0.5
 
+# What the application puts in the place of a name. A question to the chat may already have some.
+ALIAS = re.compile(r"\[[A-Z]+_\d+\]")
 WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 MONTH = r"(?:январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]{0,2}"
 STREET = (
@@ -84,6 +86,7 @@ class WordLists:
 
 def find_entities(text: str) -> list[Entity]:
     """Entities in order, without overlaps. None of them crosses a line."""
+    text = ALIAS.sub(lambda alias: "|" * len(alias[0]), text)
     lists = _word_lists()
     lines = [(match.start(), match[0]) for match in re.finditer(r"[^\r\n]+", text)]
     found = [
@@ -98,10 +101,9 @@ def find_entities(text: str) -> list[Entity]:
 def mark(text: str) -> str:
     parts, position = [], 0
     for entity in find_entities(text):
-        parts += [
-            text[position : entity.start],
-            f"[{entity.kind}: {text[entity.start : entity.end]}]",
-        ]
+        # A web address may contain the bracket that ends the mark.
+        original = text[entity.start : entity.end].replace("\\", r"\\").replace("]", r"\]")
+        parts += [text[position : entity.start], f"[{entity.kind}: {original}]"]
         position = entity.end
     return "".join([*parts, text[position:]])
 

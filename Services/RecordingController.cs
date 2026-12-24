@@ -127,8 +127,10 @@ namespace AudioRecorderTrayApp.Services
                     Show(RecordingStatus.WaitingForAnalysis);
                     return sessionId;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (ex is NoSpeechException)
+                        recording.KeepAudioOnly();
                     Show(RecordingStatus.Ready);
                     throw;
                 }

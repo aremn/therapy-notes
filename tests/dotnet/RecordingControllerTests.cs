@@ -200,6 +200,34 @@ public sealed class RecordingControllerTests : IDisposable
         Assert.InRange(reader.TotalTime.TotalSeconds, 10, 12);
     }
 
+    [Fact]
+    public void Silence_of_the_computer_takes_its_time_in_the_track()
+    {
+        using var track = DualTrackRecorder.OpenTrack(Path.Combine(_folder, "track.wav"), new WaveFormat(16_000, 16, 1));
+        var tenth = new byte[3_200];
+
+        DualTrackRecorder.FillGap(track, TimeSpan.FromSeconds(30), tenth.Length);
+        DualTrackRecorder.Append(track, tenth, tenth.Length);
+        Assert.Equal(TimeSpan.FromSeconds(30), track.TotalTime);
+
+        DualTrackRecorder.FillGap(track, TimeSpan.FromSeconds(30.4), tenth.Length);
+        Assert.Equal(TimeSpan.FromSeconds(30), track.TotalTime);
+    }
+
+    [Fact]
+    public async Task Audio_without_recognised_speech_is_kept_and_not_tried_again()
+    {
+        string mic = NewTrack(), system = NewTrack();
+        RecordingController Program() => new(() => new FakeRecorder(mic: mic, system: system),
+            audio => Task.FromException<string>(new NoSpeechException(audio)));
+        var recording = Program();
+        await recording.StartAsync(Anna);
+        await Assert.ThrowsAsync<NoSpeechException>(recording.StopAsync);
+
+        Assert.True(File.Exists(mic) && File.Exists(system));
+        Assert.Equal((0, 0), await Program().ProcessUnfinishedAsync());
+    }
+
     /// <summary>What a crash leaves on the disk.</summary>
     private string CopyOfOpen(string path)
     {

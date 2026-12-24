@@ -9,6 +9,17 @@ using Xunit;
 public class ReliabilityTests
 {
     [Fact]
+    public void Another_account_does_not_get_the_key_of_the_first_one()
+    {
+        var saved = Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect([1, 2, 3], null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        var settings = new AppConfiguration { ProtectedClientKey = saved };
+
+        Assert.Equal([1, 2, 3], AppSettings.ReadClientKey(settings, "anna"));
+        Assert.Null(AppSettings.ReadClientKey(settings, "oleg"));
+        Assert.Equal([1, 2, 3], AppSettings.ReadClientKey(settings, "anna"));
+    }
+
+    [Fact]
     public void Unreadable_settings_are_kept_for_recovery()
     {
         var folder = Directory.CreateTempSubdirectory();

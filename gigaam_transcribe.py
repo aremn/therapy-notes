@@ -59,6 +59,8 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
     is spelled like it and starts at almost the same time. Of two such words the closer one is the last
     one again, what follows it is new: in "да, да" the second is kept.
     """
+    if not offsets:
+        return  # nothing to hand over to
     while words and words[-1]["start"] >= kept_from:
         words.pop()
     last = words[-1] if words else None
@@ -66,13 +68,14 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
     for item in offsets:
         start = chunk_start + item["start_offset"] * MODEL_STRIDE_MS / 1000
         end = chunk_start + item["end_offset"] * MODEL_STRIDE_MS / 1000
+        gap = round(abs(start - last["start"]), 2) if last else None
         if (
             last
             and item["word"] == last["word"]
             and all(word["word"] == last["word"] for word in new)
-            and abs(start - last["start"]) <= distance
+            and gap <= distance
         ):
-            new, distance = [], abs(start - last["start"])
+            new, distance = [], gap
             continue
         if start < kept_from - JITTER_SEC or (last and (start + end) / 2 < last["end"]):
             continue

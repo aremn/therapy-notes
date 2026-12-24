@@ -116,3 +116,13 @@ def test_a_tag_never_crosses_a_line():
 def test_marks_keep_the_rest_of_the_text():
     text = "Лёша\r\nпозвонил  Оле.\n"
     assert mark(text) == "[PER: Лёша]\r\nпозвонил  [PER: Оле].\n"
+
+
+def test_a_bracket_inside_a_web_address_does_not_end_the_mark():
+    text = "Форма https://example.org/form?patient[id]=847261 готова"
+    assert mark(text) == r"Форма [URL: https://example.org/form?patient[id\]=847261] готова"
+
+
+def test_aliases_in_a_question_stay_whole():
+    text = "Почему [PERSON_1] ушёл из [ORG_2]?"
+    assert mark(text) == text

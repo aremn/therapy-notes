@@ -16,6 +16,7 @@ from google.genai import errors, types
 
 MODEL = "gemini-2.5-flash-lite"
 ALIAS = re.compile(r"\[[A-Z]+_\d+\]")
+NEGATION = re.compile(r"\b(?:не|ни|нет)\b", re.IGNORECASE)
 PREFIX = re.compile(r"^(?:\[\d+\]\s*)?\w+:")
 INSTRUCTION = """Ты редактируешь расшифровку терапевтической сессии. На входе JSON-список реплик.
 Верни список той же длины и в том же порядке. В каждой реплике исправь ошибки распознавания,
@@ -52,7 +53,11 @@ def enhance(client: genai.Client, lines: list[str]) -> list[str]:
         raise EnhancementError("the answer is incomplete")
     enhanced = [" ".join(line.split()) for line in response.parsed]
     check(lines, enhanced)
-    return enhanced
+    # "Не хочу" and "хочу" are both good Russian, so a model may lose the word that matters most.
+    return [
+        new if len(NEGATION.findall(old)) == len(NEGATION.findall(new)) else old
+        for old, new in zip(lines, enhanced, strict=True)
+    ]
 
 
 def main() -> None:

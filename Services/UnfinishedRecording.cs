@@ -52,11 +52,16 @@ namespace AudioRecorderTrayApp.Services
         private static FileStream Claim(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
 
         /// <summary>The transcript is saved, so the audio is not needed any more.</summary>
-        public void Finish()
+        public void Finish() => Delete(_path, Audio.MicPath, Audio.SystemPath);
+
+        /// <summary>Another try would give the same result, so the next start leaves the recording alone.</summary>
+        public void KeepAudioOnly() => Delete(_path);
+
+        // The note goes first, because the next start must not look for audio that is already deleted.
+        private void Delete(params string[] paths)
         {
             Dispose();
-            // The note goes first, because the next start must not look for audio that is already deleted.
-            foreach (var path in new[] { _path, Audio.MicPath, Audio.SystemPath })
+            foreach (var path in paths)
             {
                 try
                 {

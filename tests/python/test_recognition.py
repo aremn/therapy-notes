@@ -95,3 +95,25 @@ def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch, seconds, par
 
     assert [len(call.args[0]) / SAMPLE_RATE for call in processor.call_args_list] == parts
     assert [item["start"] for item in words] == [1.2, 29.2][: len(parts)]
+
+
+def test_an_empty_part_does_not_take_words_from_the_previous_one(monkeypatch):
+    for name in ("torch", "transformers", "transformers.utils"):
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    from gigaam_transcribe import add_words
+
+    words = []
+    add_words(words, [word("я", 28.4, 28.6), word("против", 29.2, 29.6)], 0, 0)
+    add_words(words, [], 28, 29)
+    assert [item["word"] for item in words] == ["я", "против"]
+
+
+def test_a_word_shifted_by_exactly_the_allowed_time_is_one_word(monkeypatch):
+    for name in ("torch", "transformers", "transformers.utils"):
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    from gigaam_transcribe import add_words
+
+    words = []
+    add_words(words, [word("нет", 28.8, 28.96)], 28, 0)
+    add_words(words, [word("нет", 1, 1.16)], 56, 57)
+    assert [item["word"] for item in words] == ["нет"]

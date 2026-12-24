@@ -41,3 +41,9 @@ def test_swapped_people_are_rejected():
             client(["client: [PERSON_2] ударил [PERSON_1]"]),
             ["client: [PERSON_1] ударил [PERSON_2]"],
         )
+
+
+def test_a_line_that_lost_its_negation_stays_as_it_was():
+    lines = ["client: я не хочу умирать", "client: мне плохо"]
+    answer = ["client: Я хочу умирать.", "client: Мне плохо."]
+    assert enhancer.enhance(client(answer), lines) == [lines[0], answer[1]]

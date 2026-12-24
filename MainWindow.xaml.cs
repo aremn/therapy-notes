@@ -193,7 +193,7 @@ namespace AudioRecorderTrayApp
             if (saved > 0)
                 new NotificationWindow($"Сохранены сессии, запись которых прервалась при закрытии программы: {saved}").Show();
             if (failed > 0)
-                new NotificationWindow($"Не удалось обработать прерванные записи: {failed}. Аудио сохранено, попытка повторится при следующем запуске.").Show();
+                new NotificationWindow($"Не удалось обработать прерванные записи: {failed}. Аудио сохранено, причина записана в журнал.").Show();
         }
 
         private async Task OnRecordingInterrupted(Exception error)

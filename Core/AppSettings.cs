@@ -26,7 +26,11 @@ namespace AudioRecorderTrayApp
         public double SystemVolume { get; set; } = 1.0;
         public bool AutoRecordOnCall { get; set; } = false;
         public System.Windows.Point? IndicatorPosition { get; set; }
+        /// <summary>From versions that kept one key for all accounts.</summary>
         public string? ProtectedClientKey { get; set; }
+
+        /// <summary>The server knows the key of each account, so they must not be mixed.</summary>
+        public Dictionary<string, string> ProtectedClientKeys { get; set; } = new();
 
         public string PythonPath { get; set; } = ".venv\\Scripts\\python.exe";
         public string EnhancerScript { get; set; } = "enhancer.py";
@@ -45,7 +49,7 @@ namespace AudioRecorderTrayApp
         private static readonly string _filePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AudioRecorderTrayApp", "settings.json");
         public static AppConfiguration Current { get; private set; } = new AppConfiguration();
 
-        private static byte[]? _clientKey;
+        private static readonly Dictionary<string, byte[]> _clientKeys = new();
         public static void Load() => Current = Read(_filePath);
 
         internal static AppConfiguration Read(string path)
@@ -94,7 +98,12 @@ namespace AudioRecorderTrayApp
             await _clientKeyLock.WaitAsync();
             try
             {
-                return _clientKey ??= ReadClientKey() ?? await CreateClientKeyAsync();
+                var session = App.Supabase.Auth.CurrentSession;
+                if (session?.User?.Id is not { } account)
+                    throw new InvalidOperationException("Пользователь не аутентифицирован для получения ключа.");
+                if (!_clientKeys.TryGetValue(account, out var key))
+                    _clientKeys[account] = key = ReadClientKey(Current, account) ?? await CreateClientKeyAsync(account, session.AccessToken!);
+                return key;
             }
             finally
             {
@@ -102,13 +111,19 @@ namespace AudioRecorderTrayApp
             }
         }
 
-        private static byte[]? ReadClientKey()
+        internal static byte[]? ReadClientKey(AppConfiguration settings, string account)
         {
-            if (string.IsNullOrEmpty(Current.ProtectedClientKey))
+            if (!string.IsNullOrEmpty(settings.ProtectedClientKey))
+            {
+                settings.ProtectedClientKeys.TryAdd(account, settings.ProtectedClientKey);
+                settings.ProtectedClientKey = null;
+            }
+
+            if (!settings.ProtectedClientKeys.TryGetValue(account, out var saved))
                 return null;
             try
             {
-                return ProtectedData.Unprotect(Convert.FromBase64String(Current.ProtectedClientKey), null, DataProtectionScope.CurrentUser);
+                return ProtectedData.Unprotect(Convert.FromBase64String(saved), null, DataProtectionScope.CurrentUser);
             }
             catch (Exception ex) when (ex is CryptographicException or FormatException)
             {
@@ -118,17 +133,16 @@ namespace AudioRecorderTrayApp
             }
         }
 
-        private static async Task<byte[]> CreateClientKeyAsync()
+        private static async Task<byte[]> CreateClientKeyAsync(string account, string accessToken)
         {
-            var session = App.Supabase.Auth.CurrentSession ?? throw new InvalidOperationException("Пользователь не аутентифицирован для получения ключа.");
             var key = RandomNumberGenerator.GetBytes(32);
             using var http = new HttpClient();
-            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             var response = await http.PostAsJsonAsync(App.SupabaseBaseUrl + "/functions/v1/save-client-key", new { clientKeyBase64 = Convert.ToBase64String(key) });
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new Core.SignInExpiredException();
             response.EnsureSuccessStatusCode();
-            Current.ProtectedClientKey = Convert.ToBase64String(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+            Current.ProtectedClientKeys[account] = Convert.ToBase64String(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
             Save();
             return key;
         }

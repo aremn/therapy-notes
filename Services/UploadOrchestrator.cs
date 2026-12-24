@@ -8,6 +8,10 @@ using AudioRecorderTrayApp.Core;
 
 namespace AudioRecorderTrayApp.Services
 {
+    /// <summary>The model may have missed quiet speech, so the audio stays for the user to decide.</summary>
+    public sealed class NoSpeechException(RecordedAudio audio)
+        : Exception($"В записи не распознана речь. Аудио осталось в папке {System.IO.Path.GetDirectoryName(audio.MicPath)}");
+
     public static class UploadOrchestrator
     {
         public sealed class Output
@@ -23,6 +27,8 @@ namespace AudioRecorderTrayApp.Services
         {
             var therapist = await TranscriptionService.TranscribeFileToSegmentsAsync(audio.MicPath, "therapist", ct);
             var client = await TranscriptionService.TranscribeFileToSegmentsAsync(audio.SystemPath, "client", ct);
+            if (therapist.Count + client.Count == 0)
+                throw new NoSpeechException(audio);
             Logger.Info($"Anonymization start: therapistSegs={therapist.Count} clientSegs={client.Count}");
             var pipeline = await ClientPipeline.BuildAsync(therapist, client, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
@@ -48,10 +54,7 @@ namespace AudioRecorderTrayApp.Services
             return SaveAndUpload(pipeline, segments.Count * SecondsPerLine, "Сессия (текст)", client, DateTime.UtcNow);
         }
 
-        /// <summary>
-        /// A text has no times, so every line gets the same length. It is longer than the few seconds in which
-        /// <see cref="DiarizationService.MergeTimeline"/> takes a repeated phrase for an echo of the recording.
-        /// </summary>
+        /// <summary>A text has no times, so every line gets the same length.</summary>
         private const int SecondsPerLine = 5;
 
         internal static List<SpeakerSegment> ParseText(string rawText)
