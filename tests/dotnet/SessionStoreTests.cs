@@ -56,6 +56,17 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Old_sessions_stay_with_a_client_who_is_renamed()
+    {
+        SessionStore.AddOrUpdate(new() { Id = "old", ClientId = "anna" });
+        SessionStore.AddOrUpdate(new() { Id = "other", ClientId = "Oleg" });
+
+        SessionStore.LinkById(new Client { Id = "id-1", Name = "Anna" });
+
+        Assert.Equal("old", Assert.Single(SessionStore.LoadFor(new Client { Id = "id-1", Name = "Anna K." })).Id);
+    }
+
+    [Fact]
     public void A_session_waits_for_upload_until_the_server_accepts_it()
     {
         SessionStore.AddOrUpdate(new() { Id = "one", AwaitsUpload = true });

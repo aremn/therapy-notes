@@ -40,22 +40,15 @@ namespace AudioRecorderTrayApp.Services
             await DatabaseService.InitializeAsync();
             if (string.IsNullOrEmpty(client.RemoteId))
             {
-                var newRemoteClient = await CreateRemoteClientAsync();
-                if (newRemoteClient != null)
-                {
-                    client.RemoteId = newRemoteClient.Id.ToString();
-                    await DatabaseService.Db.InsertAsync(client);
-                }
-                else
-                {
-                    throw new InvalidOperationException("Клиент не сохранён: сервер не ответил.");
-                }
-            }
-            else
-            {
-                await DatabaseService.Db.UpdateAsync(client);
+                var remote = await CreateRemoteClientAsync()
+                    ?? throw new InvalidOperationException("Клиент не сохранён: сервер не ответил.");
+                client.RemoteId = remote.Id.ToString();
             }
 
+            // Before the new name is saved: the old sessions can be found only by the old one.
+            if (await GetByIdAsync(client.Id) is { } before && before.Name != client.Name)
+                SessionStore.LinkById(before);
+            await DatabaseService.Db.InsertOrReplaceAsync(client);
             ClientsChanged?.Invoke();
         }
 

@@ -65,6 +65,13 @@ namespace AudioRecorderTrayApp.Services
                 sessions.Add(meta);
         });
 
+        /// <summary>Links the older sessions of a client to the id, so they stay with the client under a new name.</summary>
+        public static void LinkById(Client client) => Change(sessions =>
+        {
+            foreach (var session in sessions.Where(s => s.BelongsTo(client)))
+                session.ClientId = client.Id;
+        });
+
         public static bool AwaitsUpload(string id) => LoadAll().Any(s => SameId(s.Id, id) && s.AwaitsUpload);
 
         public static void MarkUploaded(string id) => Change(sessions =>
