@@ -162,8 +162,9 @@ namespace AudioRecorderTrayApp.Services
 
         public void Dispose()
         {
-            DisposeWriters();
+            // First the captures: they write to the files until they are stopped.
             DisposeCaptures();
+            DisposeWriters();
         }
     }
 }

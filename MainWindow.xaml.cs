@@ -404,7 +404,10 @@ namespace AudioRecorderTrayApp
             NoClientText.Visibility = client == null ? Visibility.Visible : Visibility.Collapsed;
             ClientInfoHeader.Visibility = client == null ? Visibility.Collapsed : Visibility.Visible;
             CurrentClientDescription.Text = string.IsNullOrWhiteSpace(client?.Description) ? "Описание отсутствует" : client.Description;
-            ClientsComboBox.SelectedItem = ClientsComboBox.Items.Cast<Client>().FirstOrDefault(c => c.Id == client?.Id);
+            var item = ClientsComboBox.Items.Cast<Client>().FirstOrDefault(c => c.Id == client?.Id);
+            // A new client is not in the list yet. Clearing the selection would also clear the current client.
+            if (item != null || client == null)
+                ClientsComboBox.SelectedItem = item;
             LoadSessions();
         });
 

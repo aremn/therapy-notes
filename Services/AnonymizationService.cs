@@ -52,7 +52,7 @@ namespace AudioRecorderTrayApp.Services
                     foreach (var kvp in Map)
                     {
                         var existingParts = kvp.Key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (existingParts.Length > 1 && existingParts.Any(part => part.ToLower() == singleWord))
+                        if (kvp.Value.StartsWith("PERSON_") && existingParts.Length > 1 && existingParts.Any(part => part.ToLower() == singleWord))
                         {
                             Map[name] = kvp.Value;
                             return kvp.Value;
@@ -61,6 +61,15 @@ namespace AudioRecorderTrayApp.Services
                 }
 
                 return null;
+            }
+
+            /// <summary>What each alias stands for. "Иван" shares the alias of "Иван Петров", and the full name is always added first.</summary>
+            public Dictionary<string, string> Originals()
+            {
+                var originals = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (original, alias) in Map)
+                    originals.TryAdd(alias, original);
+                return originals;
             }
 
             /// <summary>Continues the numbering of a saved session.</summary>
@@ -102,7 +111,12 @@ namespace AudioRecorderTrayApp.Services
         /// <summary>Hides names the session already knows, also where entity detection misses them, such as in lower case.</summary>
         public static string ReplaceKnown(string text, Mapping mapping)
         {
-            foreach (var (original, alias) in mapping.Map.OrderByDescending(pair => pair.Key.Length))
+            var parts = from person in mapping.Map
+                        where person.Value.StartsWith("PERSON_")
+                        from part in person.Key.Split(' ')
+                        where part.Length > 2
+                        select KeyValuePair.Create(part, person.Value);
+            foreach (var (original, alias) in mapping.Map.Concat(parts).OrderByDescending(pair => pair.Key.Length))
                 text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(original)}(?!\w)", $"[{alias}]", RegexOptions.IgnoreCase);
             return text;
         }

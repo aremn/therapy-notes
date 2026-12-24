@@ -82,10 +82,32 @@ namespace AudioRecorderTrayApp.Services
             using var reader = new AudioFileReader(source);
             ISampleProvider samples = reader;
             if (samples.WaveFormat.Channels != 1)
-                samples = samples.ToMono();
+                samples = new Mono(samples);
             if (samples.WaveFormat.SampleRate != 16000)
                 samples = new WdlResamplingSampleProvider(samples, 16000);
             WaveFileWriter.CreateWaveFile16(target, samples);
+        }
+
+        /// <summary>The average of all channels. NAudio's own converter takes stereo only, and speakers can have 6 or 8.</summary>
+        private sealed class Mono(ISampleProvider source) : ISampleProvider
+        {
+            public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(source.WaveFormat.SampleRate, 1);
+
+            public int Read(float[] buffer, int offset, int count)
+            {
+                var channels = source.WaveFormat.Channels;
+                var samples = new float[count * channels];
+                var frames = source.Read(samples, 0, samples.Length) / channels;
+                for (var frame = 0; frame < frames; frame++)
+                {
+                    var sum = 0f;
+                    for (var channel = 0; channel < channels; channel++)
+                        sum += samples[frame * channels + channel];
+                    buffer[offset + frame] = sum / channels;
+                }
+
+                return frames;
+            }
         }
     }
 }

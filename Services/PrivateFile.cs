@@ -28,6 +28,13 @@ namespace AudioRecorderTrayApp.Services
             AtomicFile.WriteAllBytes(path, ProtectedData.Protect(Encoding.UTF8.GetBytes(text), null, DataProtectionScope.CurrentUser));
         }
 
+        /// <summary>File.Delete alone fails if the whole folder is missing, as it is before the first save.</summary>
+        public static void Delete(string path)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+
         public static string? Read(string path) => File.Exists(path)
             ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser))
             : null;

@@ -11,6 +11,6 @@ namespace AudioRecorderTrayApp.Services
 
         public static string? Load(string sessionId) => PrivateFile.Read(PathOf(sessionId));
 
-        public static void Delete(string sessionId) => File.Delete(PathOf(sessionId));
+        public static void Delete(string sessionId) => PrivateFile.Delete(PathOf(sessionId));
     }
 }

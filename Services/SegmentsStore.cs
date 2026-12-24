@@ -15,6 +15,6 @@ namespace AudioRecorderTrayApp.Services
         public static IList<SpeakerSegment>? Load(string sessionId) =>
             PrivateFile.Read(PathOf(sessionId)) is { } json ? JsonSerializer.Deserialize<List<SpeakerSegment>>(json) : null;
 
-        public static void Delete(string sessionId) => File.Delete(PathOf(sessionId));
+        public static void Delete(string sessionId) => PrivateFile.Delete(PathOf(sessionId));
     }
 }

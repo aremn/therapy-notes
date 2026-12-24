@@ -50,8 +50,12 @@ namespace AudioRecorderTrayApp.Services
             var newTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             if (newTitle == session.Title)
                 return;
-            session.Title = newTitle;
-            AddOrUpdate(session);
+            // Only the title: an upload can change the rest of the session meanwhile.
+            Change(sessions =>
+            {
+                foreach (var renamed in sessions.Where(s => SameId(s.Id, id)))
+                    renamed.Title = newTitle;
+            });
         }
 
         public static void AddOrUpdate(SessionMeta meta) => Change(sessions =>

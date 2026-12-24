@@ -93,11 +93,7 @@ namespace AudioRecorderTrayApp.Services
         private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client, DateTime startedAtUtc)
         {
             var id = Guid.NewGuid().ToString("D");
-            // Several spellings of one name share an alias, so this cannot be ToDictionary.
-            var aliasToOriginal = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (original, alias) in pipeline.Mapping.Map)
-                aliasToOriginal[alias] = original;
-            MappingStore.Save(id, aliasToOriginal);
+            MappingStore.Save(id, pipeline.Mapping.Originals());
             SegmentsStore.Save(id, pipeline.Segments);
             DialogueStore.Save(id, pipeline.PlainText);
             SessionStore.AddOrUpdate(new SessionStore.SessionMeta

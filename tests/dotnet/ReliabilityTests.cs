@@ -52,22 +52,27 @@ public class ReliabilityTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
     }
 
-    [Fact]
-    public void Recordings_are_converted_for_the_speech_model()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void Recordings_are_converted_for_the_speech_model(int channels)
     {
         var folder = Directory.CreateTempSubdirectory();
         try
         {
             var source = Path.Combine(folder.FullName, "source.wav");
             var target = Path.Combine(folder.FullName, "target.wav");
-            using (var writer = new WaveFileWriter(source, WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)))
-                writer.WriteSamples(new float[48000 * 2 * 2], 0, 48000 * 2 * 2);
+            using (var writer = new WaveFileWriter(source, WaveFormat.CreateIeeeFloatWaveFormat(48000, channels)))
+                writer.WriteSamples(Enumerable.Repeat(0.5f, 48000 * 2 * channels).ToArray(), 0, 48000 * 2 * channels);
 
             TranscriptionService.ConvertForModel(source, target);
 
             using var converted = new WaveFileReader(target);
             Assert.Equal((16000, 1, 16), (converted.WaveFormat.SampleRate, converted.WaveFormat.Channels, converted.WaveFormat.BitsPerSample));
             Assert.Equal(2.0, converted.TotalTime.TotalSeconds, 1);
+            converted.Position = converted.Length / 4 * 2;
+            Assert.Equal(0.5f, converted.ReadNextSampleFrame()[0], 0.01f);
         }
         finally
         {

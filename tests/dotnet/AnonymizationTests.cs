@@ -43,6 +43,18 @@ public class AnonymizationTests
     }
 
     [Fact]
+    public void A_short_name_keeps_the_full_one_and_is_not_taken_for_a_place()
+    {
+        var mapping = new AnonymizationService.Mapping();
+
+        var result = AnonymizationService.ReplaceTags("[ADDRESS: улица Пушкина] [PER: Иван Петров] [PER: Иван] [PER: Пушкина]", mapping);
+
+        Assert.Equal("[ADDRESS_1] [PERSON_1] [PERSON_1] [PERSON_2]", result);
+        Assert.Equal(("Иван Петров", "улица Пушкина"), (mapping.Originals()["PERSON_1"], mapping.Originals()["ADDRESS_1"]));
+        Assert.Equal("[PERSON_1] и петрович", AnonymizationService.ReplaceKnown("иван и петрович", AnonymizationService.Mapping.FromAliases(mapping.Originals())));
+    }
+
+    [Fact]
     public void Lost_line_stops_the_upload()
     {
         List<SpeakerSegment> segments = [new() { Speaker = "client", Text = "a" }, new() { Speaker = "therapist", Text = "b" }];

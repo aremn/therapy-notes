@@ -11,8 +11,6 @@ public sealed class SessionMoveTests : IDisposable
     public SessionMoveTests()
     {
         PrivateFile.Root = _folder;
-        foreach (var folder in new[] { "mappings", "dialogues", "segments", "analysis" })
-            Directory.CreateDirectory(Path.Combine(_folder, folder));
         SessionStore.AddOrUpdate(new() { Id = "local" });
         MappingStore.Save("local", new() { ["PERSON_1"] = "Лёша" });
         SegmentsStore.Save("local", []);
@@ -38,6 +36,17 @@ public sealed class SessionMoveTests : IDisposable
         Assert.Equal(4, FilesNamed("remote").Length);
         Assert.Equal("Лёша", MappingStore.Load("remote")!["PERSON_1"]);
         Assert.Equal("remote", Assert.Single(SessionStore.LoadAll()).Id);
+    }
+
+    [Fact]
+    public void The_first_session_is_moved_before_any_report_exists()
+    {
+        DialogueStore.Save("local", "text");
+
+        SessionMove.ToRemoteId("local", "remote");
+
+        Assert.Empty(FilesNamed("local"));
+        Assert.Equal("text", DialogueStore.Load("remote"));
     }
 
     [Fact]
