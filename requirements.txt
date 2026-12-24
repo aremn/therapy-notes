@@ -1,7 +1,6 @@
 google-genai>=1,<2
 natasha>=1.6,<2
 pymorphy3>=2,<3
-spacy>=3.7,<4
 numpy>=1.26,<3
 torch>=2.5,<3
 torchaudio>=2.5,<3

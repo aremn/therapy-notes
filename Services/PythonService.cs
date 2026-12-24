@@ -75,14 +75,6 @@ namespace AudioRecorderTrayApp.Services
             };
             process.StartInfo.Environment["PYTHONIOENCODING"] = "utf-8";
             process.StartInfo.Environment["PYTHONUTF8"] = "1";
-            process.StartInfo.Environment["NATASHA_VERBOSE"] = AppSettings.Current.VerboseTranscriberLogging ? "1" : "0";
-            process.StartInfo.Environment["NATASHA_FALLBACK_PER_NAMES"] = "1";
-            process.StartInfo.Environment["NATASHA_STRICT_CASE"] = "0";
-            var cfgDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configuration");
-            if (Directory.Exists(cfgDir))
-            {
-                process.StartInfo.Environment["NATASHA_CONFIG_DIR"] = cfgDir;
-            }
 
             StringBuilder outputBuilder = new StringBuilder();
             StringBuilder errorBuilder = new StringBuilder();

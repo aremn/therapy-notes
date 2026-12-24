@@ -33,7 +33,6 @@ namespace AudioRecorderTrayApp
 
         [JsonIgnore]
         public bool RedactTranscripts => true;
-        public bool VerboseTranscriberLogging { get; set; } = false;
 
         [JsonIgnore]
         public bool NatashaWholeText => true;
@@ -42,7 +41,6 @@ namespace AudioRecorderTrayApp
         public bool NumberTranscriptForLLM => true;
 
         public string PythonPath { get; set; } = ".venv\\Scripts\\python.exe";
-        public string NatashaScript { get; set; } = "natasha_redact.py";
         public string EnhancerScript { get; set; } = "enhancer.py";
         public string? SelectedClientId { get; set; }
     }

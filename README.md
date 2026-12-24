@@ -54,6 +54,27 @@ dotnet test tests/dotnet/Tests.csproj
 .\.venv\Scripts\python.exe -m pytest tests/python
 ```
 
+## How much does the redaction miss?
+
+The entity model was trained on news, and recognised speech looks different: names in lower case, phones and house numbers in words. So names and places are looked up in a morphological dictionary first, and numbers said in words are read as digits. `evals/redaction.py` counts an item as missed if one letter of it stays visible.
+
+| 6 invented sessions, 78 items | Hidden | Hidden without need |
+| --- | --- | --- |
+| Entity model as it was used before | 13 (16.7%) | 29 |
+| Now | 72 (92.3%) | 4 |
+
+| People | Places | Phones | Emails | Dates | Addresses | Organizations |
+| --- | --- | --- | --- | --- | --- | --- |
+| 31 of 32 | 12 of 12 | 5 of 5 | 4 of 4 | 8 of 8 | 6 of 6 | 6 of 11 |
+
+Organizations are the weak place: "завод Салют" and "клиника Медси" stayed in the text. A clinic can list its own in `Configuration/organizations.json`.
+
+A language model wrote the sessions and marked the personal data in them, so real speech can give another result. The rules were tuned on 18 other sessions (`evals/redaction-dev.txt`, 96.2%) and not changed after this run.
+
+```powershell
+.\.venv\Scripts\python.exe evals/redaction.py evals/redaction-test.txt
+```
+
 ## Code
 
 | Path | Contents |
@@ -66,5 +87,5 @@ dotnet test tests/dotnet/Tests.csproj
 
 ## Limits
 
-- Entity recognition misses some names. Redaction lowers the risk but does not make text anonymous.
+- Redaction misses about one item in thirteen in the measurement above. It lowers the risk but does not make text anonymous.
 - The alias map is an unencrypted JSON file in the user's profile. It relies on Windows account and disk protection.

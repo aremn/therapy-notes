@@ -1,8 +1,5 @@
 using System;
-using System.Diagnostics;
 using System.IO;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using AudioRecorderTrayApp.Services;
@@ -11,119 +8,32 @@ namespace AudioRecorderTrayApp
 {
     public static class RedactionService
     {
+        /// <summary>
+        /// Marks personal data as "[KIND: original]". The caller uploads the result, so this method
+        /// throws when the redaction fails and never returns the original text instead.
+        /// </summary>
         public static async Task<string> RedactAsync(string text, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(text))
                 return text;
-            var result = await TryNatashaRedactAsync(text, ct);
-            // Fail closed: the caller uploads this text, so the original must never be returned.
-            if (string.IsNullOrWhiteSpace(result))
-                throw new InvalidOperationException("PII redaction failed. The text was not sent.");
-            return result;
-        }
-
-        public static async Task<string?> RedactFileAsync(string filePath, CancellationToken ct = default)
-        {
-            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-            {
-                Logger.Warn($"[Natasha] RedactFileAsync: file not found '{filePath}'");
-                return null;
-            }
 
             var scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "natasha_redact.py");
-            if (!File.Exists(scriptPath))
-            {
-                Logger.Error($"[Natasha] Script not found: '{scriptPath}'");
-                return null;
-            }
-
-            Logger.Info($"[Natasha] Processing file: {filePath}");
+            var inputFile = Path.Combine(Path.GetTempPath(), $"natasha_input_{Guid.NewGuid():N}.txt");
+            string? result;
             try
             {
-                var result = await PythonService.RunScriptAsync(scriptPath, $"\"{filePath}\"");
-                if (!string.IsNullOrWhiteSpace(result))
-                {
-                    var cleaned = result.Replace("\uFFFD", string.Empty).Trim();
-                    Logger.Info($"[Natasha] File processing completed, output length: {cleaned.Length}");
-                    return cleaned;
-                }
-
-                Logger.Warn("[Natasha] File processing returned empty result");
-                return null;
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"[Natasha] RedactFileAsync failed: {ex}");
-                return null;
-            }
-        }
-
-        private static async Task<string?> TryNatashaRedactAsync(string text, CancellationToken ct = default)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-                return text;
-            var scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "natasha_redact.py");
-            if (!File.Exists(scriptPath))
-            {
-                Logger.Error($"[Natasha] Script not found: '{scriptPath}'");
-                return null;
-            }
-
-            string? tempInputFile = null;
-            try
-            {
-                tempInputFile = Path.Combine(Path.GetTempPath(), $"natasha_input_{Guid.NewGuid():N}.txt");
-                await File.WriteAllTextAsync(tempInputFile, text, Encoding.UTF8, ct);
-                Logger.Info($"[Natasha] Created temp input file: {tempInputFile}");
-                if (AppSettings.Current.VerboseTranscriberLogging)
-                {
-                    Logger.Info($"[Natasha] input_len={text.Length}");
-                }
-
-                var result = await PythonService.RunScriptAsync(scriptPath, $"\"{tempInputFile}\"");
-                if (!string.IsNullOrWhiteSpace(result))
-                {
-                    var cleaned = result.Replace("\uFFFD", string.Empty).Trim();
-                    if (AppSettings.Current.VerboseTranscriberLogging)
-                    {
-                        int Count(string tag) => Regex.Matches(cleaned, "\\[" + tag + "\\]").Count;
-                        var name = Count("NAME");
-                        var date = Count("DATE");
-                        var addr = Count("ADDRESS");
-                        var email = Count("EMAIL");
-                        var url = Count("URL");
-                        var ip = Count("IP");
-                        var card = Count("CARD");
-                        var phone = Count("PHONE");
-                        Logger.Info($"[Natasha] tags NAME={name}, DATE={date}, ADDR={addr}, EMAIL={email}, URL={url}, IP={ip}, CARD={card}, PHONE={phone}");
-                        Logger.Info($"[Natasha] output_len={cleaned.Length}");
-                    }
-
-                    return cleaned;
-                }
-
-                return null;
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"[Natasha] TryNatashaRedactAsync failed: {ex}");
-                return null;
+                await File.WriteAllTextAsync(inputFile, text, ct);
+                result = await PythonService.RunScriptAsync(scriptPath, $"\"{inputFile}\"");
             }
             finally
             {
-                if (tempInputFile != null && File.Exists(tempInputFile))
-                {
-                    try
-                    {
-                        File.Delete(tempInputFile);
-                        Logger.Info($"[Natasha] Deleted temp input file: {tempInputFile}");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn($"[Natasha] Failed to delete temp input file {tempInputFile}: {ex}");
-                    }
-                }
+                File.Delete(inputFile);
             }
+
+            result = result?.Replace("\uFFFD", string.Empty).Trim();
+            if (string.IsNullOrEmpty(result))
+                throw new InvalidOperationException("PII redaction failed. The text was not sent.");
+            return result;
         }
     }
 }

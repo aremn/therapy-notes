@@ -8,6 +8,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from natasha_redact import Entity, _merge, find_entities, mark  # noqa: E402
 
 
 def redact(tmp_path, text, script=ROOT / "natasha_redact.py"):
@@ -16,8 +19,6 @@ def redact(tmp_path, text, script=ROOT / "natasha_redact.py"):
     environment = {
         **os.environ,
         "PYTHONUTF8": "1",
-        "NATASHA_VERBOSE": "1",
-        "NATASHA_CONFIG_DIR": str(ROOT / "Configuration"),
     }
     return subprocess.run(
         [sys.executable, str(script), str(source)],
@@ -46,17 +47,23 @@ def test_personal_data_is_tagged(tmp_path, text, tag):
 def test_failure_never_prints_the_input(tmp_path):
     broken = tmp_path / "broken.py"
     source = (ROOT / "natasha_redact.py").read_text(encoding="utf-8")
-    marker = "    def anonymize_text(self, text: str) -> tuple[str, dict[str, str]]:\n"
+    marker = "def mark(text: str) -> str:\n"
     assert marker in source
-    broken.write_text(
-        source.replace(marker, marker + "        raise RuntimeError(text)\n"), "utf-8"
-    )
+    broken.write_text(source.replace(marker, marker + "    raise RuntimeError(text)\n"), "utf-8")
 
     result = redact(tmp_path, "Меня зовут Иван Петров.", script=broken)
 
     assert result.returncode != 0
     assert result.stdout == ""
     assert "Петров" not in result.stderr
+
+
+def test_missing_word_lists_stop_the_redaction(tmp_path):
+    script = tmp_path / "natasha_redact.py"
+    script.write_text((ROOT / "natasha_redact.py").read_text(encoding="utf-8"), "utf-8")
+    result = redact(tmp_path, "Меня зовут Иван Петров.", script=script)
+    assert result.returncode != 0
+    assert result.stdout == ""
 
 
 def test_address_does_not_swallow_the_lines_of_other_speakers(tmp_path):
@@ -72,21 +79,40 @@ def test_address_does_not_swallow_the_lines_of_other_speakers(tmp_path):
     assert result[4].endswith("[ADDRESS: улица Ленина дом 5]")
 
 
-def test_overlapping_entities_leave_nothing_behind(monkeypatch):
-    monkeypatch.syspath_prepend(ROOT)
-    from natasha_redact import FixedUltimateAnonymizer
+def entities(text):
+    return [(entity.kind, text[entity.start : entity.end]) for entity in find_entities(text)]
 
-    text = "Анна-Мария из Санкт-Петербурга\nПетров"
 
-    def entity(fragment, label, source):
-        start = text.index(fragment)
-        return {"start": start, "end": start + len(fragment), "label": label, "source": source}
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("вчера звонил игорь из самары", [("PER", "игорь"), ("LOC", "самары")]),
+        ("мы с машкой живём на улице ленина 5", [("PER", "машкой"), ("ADDRESS", "улице ленина 5")]),
+        ("15 октября он ушёл", [("DATE", "15 октября")]),
+        ("сын учится в школе номер 12", [("ORG", "школе номер 12")]),
+        ("Расскажите подробнее, теряете ли вы веру и надежду", []),
+        ("Понимаю. Я тоже люблю розы", []),
+    ],
+)
+def test_recognised_speech(text, expected):
+    assert entities(text) == expected
 
-    merged = FixedUltimateAnonymizer.merge_entities(
-        None,
-        text,
-        [entity("Санкт-Петербурга\nПетров", "LOC", "natasha")],
-        [entity("Петербурга", "LOC", "dictionary"), entity("-", "ORG", "compound_matcher")],
-        [entity("Анна-Мария", "PER", "natasha")],
-    )
-    assert [found["text"] for found in merged] == ["Анна-Мария", "Санкт-Петербурга", "Петров"]
+
+def test_other_forms_of_a_name_and_a_surname():
+    found = entities("пришёл Иван Гарбузенко\nгарбузенко молчал, потом ивану стало легче")
+    assert found == [("PER", "Иван Гарбузенко"), ("PER", "гарбузенко"), ("PER", "ивану")]
+
+
+def test_overlapping_entities_leave_nothing_behind():
+    text = "Анна-Мария из Санкт-Петербурга"
+    merged = _merge(text, [Entity("LOC", 14, 30), Entity("ORG", 20, 25), Entity("PER", 0, 10)])
+    assert merged == [Entity("PER", 0, 10), Entity("ORG", 14, 30)]
+
+
+def test_a_tag_never_crosses_a_line():
+    assert all("\n" not in text for _, text in entities("уехал в Санкт-Петербург\nПетров остался"))
+
+
+def test_marks_keep_the_rest_of_the_text():
+    text = "Лёша\r\nпозвонил  Оле.\n"
+    assert mark(text) == "[PER: Лёша]\r\nпозвонил  [PER: Оле].\n"
