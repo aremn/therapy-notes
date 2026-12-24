@@ -84,10 +84,14 @@ namespace AudioRecorderTrayApp.Services
 
         public static async Task<string> ApplyNatashaAndBuildMappingAsync(string input, Mapping mapping, CancellationToken ct = default)
         {
-            if (!AppSettings.Current.UseNatasha)
-                return input ?? string.Empty;
             var redacted = await RedactionService.RedactAsync(input ?? string.Empty, ct).ConfigureAwait(false);
-            var withSurface = Regex.Replace(redacted, @"\[(PER|ORG|LOC):([^\]]+)\]", m =>
+            return ReplaceTags(redacted, mapping);
+        }
+
+        /// <summary>Replaces every "[KIND: original]" tag with a numbered alias.</summary>
+        public static string ReplaceTags(string redacted, Mapping mapping)
+        {
+            return Regex.Replace(redacted, @"\[(PER|ORG|LOC|EMAIL|PHONE|URL|DATE|ADDRESS):([^\]]+)\]", m =>
             {
                 var kind = MapKind(m.Groups[1].Value);
                 var surface = m.Groups[2].Value.Trim();
@@ -96,7 +100,6 @@ namespace AudioRecorderTrayApp.Services
                 var alias = mapping.GetOrAdd(surface, kind);
                 return $"[{alias}]";
             });
-            return withSurface;
         }
 
         private static string MapKind(string natashaKind)

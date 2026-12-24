@@ -15,25 +15,11 @@ namespace AudioRecorderTrayApp
         {
             if (string.IsNullOrWhiteSpace(text))
                 return text;
-            try
-            {
-                var swAll = Stopwatch.StartNew();
-                Logger.Info($"[Natasha] RedactAsync: begin len={text.Length}");
-                var result = await TryNatashaRedactAsync(text, ct);
-                if (!string.IsNullOrWhiteSpace(result))
-                    return result;
-                Logger.Warn("[Natasha] Fallback: returning original text (redaction failed).");
-                return text;
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"[Natasha] ERROR RedactAsync: {ex}");
-                return text;
-            }
-            finally
-            {
-                Logger.Info("[Natasha] RedactAsync: end");
-            }
+            var result = await TryNatashaRedactAsync(text, ct);
+            // Fail closed: the caller uploads this text, so the original must never be returned.
+            if (string.IsNullOrWhiteSpace(result))
+                throw new InvalidOperationException("PII redaction failed. The text was not sent.");
+            return result;
         }
 
         public static async Task<string?> RedactFileAsync(string filePath, CancellationToken ct = default)

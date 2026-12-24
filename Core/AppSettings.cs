@@ -35,9 +35,6 @@ namespace AudioRecorderTrayApp
         public bool VerboseTranscriberLogging { get; set; } = false;
 
         [JsonIgnore]
-        public bool UseNatasha => true;
-
-        [JsonIgnore]
         public bool NatashaWholeText => true;
 
         [JsonIgnore]

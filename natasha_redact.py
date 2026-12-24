@@ -786,9 +786,9 @@ def main():
         return 0
 
     except Exception as e:
-        dbg(f"fixed_anonymizer_error={e}")
-        sys.stdout.write(data)
-        return 0
+        # Fail closed: never print the input, the caller sends stdout to a cloud model.
+        sys.stderr.write(f"natasha_redact failed: {type(e).__name__}\n")
+        return 1
 
 
 if __name__ == "__main__":
