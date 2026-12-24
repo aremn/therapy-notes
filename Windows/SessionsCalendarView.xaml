@@ -1,0 +1,210 @@
+﻿<UserControl x:Class="AudioRecorderTrayApp.SessionsCalendarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:local="clr-namespace:AudioRecorderTrayApp"
+             xmlns:converters="clr-namespace:AudioRecorderTrayApp.Converters"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes" 
+             mc:Ignorable="d" 
+             d:DesignHeight="700" d:DesignWidth="1100">
+    <UserControl.Resources>
+    <converters:HumanDurationConverter x:Key="HumanDuration"/>
+    <Style x:Key="CalendarDayButtonStyle" TargetType="CalendarDayButton">
+      <Setter Property="Width" Value="40"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="CalendarDayButton">
+            <Border x:Name="Background" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsToday" Value="True">
+                <Setter TargetName="Background" Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="Background" Property="BorderThickness" Value="2"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Background" Property="Background" Value="Transparent"/>
+                <Setter TargetName="Background" Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="Background" Property="BorderThickness" Value="2"/>
+                <Setter TargetName="Background" Property="CornerRadius" Value="20"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </Trigger>
+              <Trigger Property="local:CalendarExtensions.HasSession" Value="True">
+                <Setter TargetName="Background" Property="Background" Value="{DynamicResource AccentColor}"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter TargetName="Background" Property="CornerRadius" Value="20"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Background" Property="Background" Value="Transparent"/>
+                <Setter TargetName="Background" Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="Background" Property="BorderThickness" Value="2"/>
+                <Setter TargetName="Background" Property="CornerRadius" Value="20"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                <Setter Property="Opacity" Value="1"/>
+              </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsSelected" Value="True"/>
+                  <Condition Property="local:CalendarExtensions.HasSession" Value="True"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Background" Property="Background" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="Background" Property="CornerRadius" Value="20"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </MultiTrigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsSelected" Value="True"/>
+                  <Condition Property="IsToday" Value="True"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Background" Property="Background" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="Background" Property="CornerRadius" Value="20"/>
+                <Setter TargetName="Background" Property="BorderBrush" Value="#FFFFFFFF"/>
+                <Setter TargetName="Background" Property="BorderThickness" Value="2"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </MultiTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+    <Grid Margin="24">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/> 
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0" Margin="0,0,24,0" MinWidth="350">
+            <TextBlock Text="Календарь сессий" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,16"/>
+            <Calendar x:Name="SessionsCalendar" 
+                      SelectedDatesChanged="SessionsCalendar_SelectedDatesChanged"
+                      DisplayDateChanged="Calendar_DisplayDateChanged"
+                      Loaded="SessionsCalendar_Loaded"
+                      SelectionMode="MultipleRange"
+                      Background="Transparent" BorderThickness="0">
+                <Calendar.CalendarDayButtonStyle>
+                    <StaticResource ResourceKey="CalendarDayButtonStyle"/>
+                </Calendar.CalendarDayButtonStyle>
+                <Calendar.CalendarButtonStyle>
+                    <Style TargetType="CalendarButton" BasedOn="{StaticResource {x:Type CalendarButton}}">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="CalendarButton">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Command="NavigationCommands.PreviousPage" 
+                                                Style="{StaticResource CalendarNavigationButtonStyle}"
+                                                Focusable="False">
+                                            <materialDesign:PackIcon Kind="ChevronLeft" />
+                                        </Button>
+                                        <Button Grid.Column="1" x:Name="PART_HeaderButton" 
+                                                FontWeight="SemiBold" FontSize="16"
+                                                Focusable="False"
+                                                Foreground="{DynamicResource TextPrimary}">
+                                            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Button>
+                                        <Button Grid.Column="2" Command="NavigationCommands.NextPage"
+                                                Style="{StaticResource CalendarNavigationButtonStyle}"
+                                                Focusable="False">
+                                            <materialDesign:PackIcon Kind="ChevronRight" />
+                                        </Button>
+                                    </Grid>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Calendar.CalendarButtonStyle>
+            </Calendar>
+            <TextBlock Text="Статистика" Style="{StaticResource SectionHeader}"/>
+            <Border Style="{StaticResource InfoCardStyle}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <TextBlock Text="Всего сессий (у клиента)" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock x:Name="TotalSessionsText" Text="0" FontWeight="Bold" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Grid>
+                        <TextBlock Text="В выбранных датах" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock x:Name="SelectedDateSessionsText" Text="0" FontWeight="Bold" HorizontalAlignment="Right"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        <Grid Grid.Column="1">
+    <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+    <TextBlock x:Name="SelectedDateText" Grid.Row="0" Text="Выберите дату" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,16"/>
+    <ListView x:Name="DaySessionsList" Grid.Row="1" SelectionMode="Single"
+              Background="Transparent" BorderThickness="0"
+              ScrollViewer.VerticalScrollBarVisibility="Auto"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              MouseDoubleClick="DaySessionsList_MouseDoubleClick"
+              KeyDown="DaySessionsList_KeyDown">
+      <ListView.ItemContainerStyle>
+        <Style TargetType="ListViewItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="Padding" Value="0"/>
+          <Setter Property="Margin" Value="0"/>
+          <Setter Property="BorderThickness" Value="0"/>
+          <Setter Property="Background" Value="Transparent"/>
+        </Style>
+      </ListView.ItemContainerStyle>
+        <ListView.ItemTemplate>
+          <DataTemplate>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="1"/>
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Background="Transparent" Padding="16,12" Cursor="Hand">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBox Text="{Binding Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
+                             Style="{StaticResource EditableTextBlockStyle}"
+                             LostFocus="CalendarTitleTextBox_LostFocus" 
+                             KeyDown="CalendarTitleTextBox_KeyDown"
+                             DataContext="{Binding}"/>
+                    <TextBlock Text="{Binding CreatedAtLocal}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="{DynamicResource AccentColorBrush}" CornerRadius="10" Padding="8,4" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding DurationSeconds, Converter={StaticResource HumanDuration}}" Foreground="White" FontSize="11" FontWeight="Medium" HorizontalAlignment="Center"/>
+                  </Border>
+                  <Button Grid.Column="2" Click="OpenSessionButton_Click" ToolTip="Открыть отчет" 
+                          Focusable="False" VerticalAlignment="Center" Cursor="Hand"
+                          DataContext="{Binding}"
+                          Style="{StaticResource MaterialDesignIconForegroundButton}">
+                     <materialDesign:PackIcon Kind="ChevronRight" Foreground="{DynamicResource TextSecondary}"/>
+                  </Button>
+                </Grid>
+              </Border>
+              <Border Grid.Row="1" Background="{DynamicResource BorderColor}" Opacity="0.25"/>
+            </Grid>
+          </DataTemplate>
+        </ListView.ItemTemplate>
+    </ListView>
+    <TextBlock x:Name="NoSessionsText" Grid.Row="1" Text="Нет сессий в выбранную дату" 
+               FontSize="14" Foreground="{DynamicResource TextSecondary}" 
+               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,32,0,0" 
+               Visibility="Collapsed"/>
+    </Grid>
+    </Grid>
+</UserControl>

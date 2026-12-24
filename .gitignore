@@ -26,10 +26,11 @@ var/
 *.pfx
 *.p12
 cookies*
-session*
+/session*.json
 python-embedded/
 hf_cache/
-models/
+/models/*
+!/Models/*.cs
 Releases/
 errors/
 verification_output/
