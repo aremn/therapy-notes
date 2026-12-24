@@ -2,7 +2,7 @@
 
 Windows application that turns a therapy session into a structured report. Speech recognition runs on the therapist's computer, and personal data is replaced with aliases before any text is sent to a cloud model.
 
-Used in production by psychotherapists. This is a cleaned copy with no session data, credentials or server code.
+Used in production by psychotherapists. An hour of audio is processed in about four minutes. This is a cleaned copy with no session data, credentials or server code.
 
 ## Data flow
 
