@@ -49,6 +49,33 @@ def test_a_word_on_the_border_is_neither_lost_nor_doubled(monkeypatch, first, se
 
 
 @pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        (
+            [word("да", 28.84, 28.92)],
+            [word("и", 0.92, 0.96), word("да", 1, 1.12)],
+            ["да", "и", "да"],
+        ),
+        (
+            [word("да", 28.84, 28.92), word("да", 29, 29.08)],
+            [word("да", 0.84, 0.92), word("да", 1, 1.08)],
+            ["да", "да"],
+        ),
+    ],
+)
+def test_a_word_said_twice_where_two_parts_meet_is_kept_twice(monkeypatch, first, second, expected):
+    for name in ("torch", "transformers", "transformers.utils"):
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    from gigaam_transcribe import add_words
+
+    words = []
+    add_words(words, first, 0, 0)
+    add_words(words, second, 28, 29)
+
+    assert [item["word"] for item in words] == expected
+
+
+@pytest.mark.parametrize(
     ("seconds", "parts"), [(1, [1]), (28.5, [28.5]), (30, [30]), (31, [30, 3]), (40, [30, 12])]
 )
 def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch, seconds, parts):
