@@ -25,7 +25,6 @@ namespace AudioRecorderTrayApp
 
         public static Supabase.Client Supabase { get; private set; } = null !;
 
-        private static string SignInPath => Services.PrivateFile.PathOf("", "session");
         private static bool _isShowingFatalError = false;
         protected override async void OnStartup(StartupEventArgs e)
         {
@@ -41,7 +40,6 @@ namespace AudioRecorderTrayApp
                 else
                     ShowFatalError(args.Exception, "Dispatcher");
             };
-            Exit += OnAppExit;
             Services.OldFiles.Encrypt();
             AppSettings.Load();
             var themeName = AppSettings.Current.Theme;
@@ -57,9 +55,9 @@ namespace AudioRecorderTrayApp
             {
                 var url = Environment.GetEnvironmentVariable("SUPABASE_URL") ?? throw new InvalidOperationException("Set SUPABASE_URL before starting the application.");
                 var key = Environment.GetEnvironmentVariable("SUPABASE_ANON_KEY") ?? throw new InvalidOperationException("Set SUPABASE_ANON_KEY before starting the application.");
-                Supabase = new Supabase.Client(url, key, new Supabase.SupabaseOptions { AutoRefreshToken = true });
+                Supabase = new Supabase.Client(url, key, new Supabase.SupabaseOptions { AutoRefreshToken = true, SessionHandler = new Core.SavedSignIn() });
                 SupabaseBaseUrl = url;
-                await LoadSession();
+                await RestoreSignInAsync(Supabase);
                 if (Supabase.Auth.CurrentUser == null)
                 {
                     var loginWindow = new LoginWindow();
@@ -84,19 +82,13 @@ namespace AudioRecorderTrayApp
 
         public static string SupabaseBaseUrl { get; private set; } = string.Empty;
 
-        private void OnAppExit(object sender, ExitEventArgs e)
-        {
-        }
-
-        public static void SaveSession(Session session) => Services.PrivateFile.Write(SignInPath, JsonSerializer.Serialize(session));
-
-        private static async Task LoadSession()
+        internal static async Task RestoreSignInAsync(Supabase.Client client)
         {
             try
             {
-                if (Services.PrivateFile.Read(SignInPath) is { } json
-                    && JsonSerializer.Deserialize<Session>(json) is { AccessToken.Length: > 0, RefreshToken.Length: > 0 } session)
-                    await Supabase.Auth.SetSession(session.AccessToken, session.RefreshToken);
+                // RetrieveSessionAsync would delete a sign-in older than an hour instead of refreshing it.
+                if (new Core.SavedSignIn().LoadSession() is { AccessToken.Length: > 0, RefreshToken.Length: > 0 } saved)
+                    await client.Auth.SetSession(saved.AccessToken, saved.RefreshToken);
             }
             catch (Exception ex)
             {

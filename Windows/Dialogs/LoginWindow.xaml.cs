@@ -57,7 +57,6 @@ namespace AudioRecorderTrayApp
             Debug.WriteLine("SignInUser: Ответ от Supabase получен.");
             if (session != null)
             {
-                App.SaveSession(session);
                 this.DialogResult = true;
                 this.Close();
             }
