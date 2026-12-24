@@ -86,11 +86,11 @@ namespace AudioRecorderTrayApp
         private static void Notify(string text) =>
             System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow(text).Show());
 
-        /// <summary>The report refers to lines by these numbers.</summary>
+        /// <summary>The report refers to lines by these numbers. Empty lines are not shown, so they get none.</summary>
         internal static string NumberLines(string text) =>
             string.Concat(text.ReplaceLineEndings("\n").Split('\n')
-                .Select((line, number) => (Text: line.TrimEnd(), Number: number))
-                .Where(line => line.Text.Length > 0)
-                .Select(line => (Regex.IsMatch(line.Text, @"^\[\d+\]\s") ? line.Text : $"[{line.Number}] {line.Text}") + Environment.NewLine));
+                .Select(line => line.TrimEnd())
+                .Where(line => line.Length > 0)
+                .Select((line, number) => (Regex.IsMatch(line, @"^\[\d+\]\s") ? line : $"[{number}] {line}") + Environment.NewLine));
     }
 }

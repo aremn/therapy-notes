@@ -26,12 +26,14 @@ namespace AudioRecorderTrayApp
         public async Task ShowSessionAsync(string sessionId)
         {
             _sessionId = sessionId;
+            _messages.Clear();
+            // A question sent now would be replaced by the history.
+            InputPanel.IsEnabled = false;
             try
             {
                 var history = await ChatService.LoadHistoryAsync(sessionId);
                 if (sessionId != _sessionId)
                     return;
-                _messages.Clear();
                 foreach (var message in history)
                     _messages.Add(message);
                 MessagesScroll.ScrollToEnd();
@@ -39,6 +41,11 @@ namespace AudioRecorderTrayApp
             catch (Exception ex)
             {
                 Logger.Error($"Failed to load chat history: {ex.Message}");
+            }
+            finally
+            {
+                if (sessionId == _sessionId)
+                    InputPanel.IsEnabled = true;
             }
         }
 

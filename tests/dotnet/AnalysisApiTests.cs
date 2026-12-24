@@ -84,7 +84,7 @@ public class AnalysisApiTests
 
     [Fact]
     public void Lines_keep_the_numbers_the_report_refers_to() =>
-        Assert.Equal(["[0] client: a", "[2] therapist: b", "[7] client: c"],
+        Assert.Equal(["[0] client: a", "[1] therapist: b", "[7] client: c"],
             TextUploader.NumberLines("client: a\r\n\ntherapist: b  \n[7] client: c")
                 .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
 }

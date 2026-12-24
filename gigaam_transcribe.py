@@ -29,6 +29,8 @@ FAST_THRESHOLD_SEC = 15 * 60
 FAST_CHUNK_SEC = 20
 OVERLAP_SEC = 2  # longer than a word, so that every word is whole in one of the chunks
 
+JITTER_SEC = 0.2
+
 
 def load_model():
     logging.set_verbosity_error()
@@ -52,13 +54,16 @@ def add_words(words: list[dict], offsets: list[dict], chunk_start: float, kept_f
 
     The previous chunk may have cut a word at its end, and this one at its beginning. Neither
     happens in the middle of the overlap, so there the first chunk hands over to the second.
+    The two chunks may disagree about the time of a word by a few steps of the model. So a word that
+    starts slightly too early is taken as well, unless it covers the last one, which is then the same.
     """
     while words and words[-1]["start"] >= kept_from:
         words.pop()
     for item in offsets:
         start = chunk_start + item["start_offset"] * MODEL_STRIDE_MS / 1000
         end = chunk_start + item["end_offset"] * MODEL_STRIDE_MS / 1000
-        if start < kept_from or (words and start < words[-1]["end"] - 0.05):
+        same = words and (start + end) / 2 < words[-1]["end"]
+        if start < kept_from - JITTER_SEC or same:
             continue
         words.append({"word": item["word"], "start": round(start, 2), "end": round(end, 2)})
 
@@ -77,6 +82,8 @@ def transcribe(processor, model, audio: torch.Tensor) -> list[dict]:
     words: list[dict] = []
     with torch.no_grad():
         for start in range(0, len(audio), step):
+            if start and len(audio) - start <= OVERLAP_SEC * SAMPLE_RATE:
+                break  # the previous chunk already had everything up to the end
             chunk = audio[start : start + chunk_samples]
             inputs = processor(chunk, sampling_rate=SAMPLE_RATE, return_tensors="pt")
             logits = model(**inputs).logits

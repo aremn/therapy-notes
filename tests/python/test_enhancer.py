@@ -33,3 +33,11 @@ def test_changed_structure_is_rejected_without_quoting_the_dialogue(answer):
     with pytest.raises(enhancer.EnhancementError) as error:
         enhancer.enhance(client(answer), LINES)
     assert not any(word in str(error.value) for word in ("Привет", "Работаю", "Анна"))
+
+
+def test_swapped_people_are_rejected():
+    with pytest.raises(enhancer.EnhancementError):
+        enhancer.enhance(
+            client(["client: [PERSON_2] ударил [PERSON_1]"]),
+            ["client: [PERSON_1] ударил [PERSON_2]"],
+        )

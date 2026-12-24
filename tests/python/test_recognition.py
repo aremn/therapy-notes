@@ -3,6 +3,8 @@
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 
 def word(text, start, end):
     """Times are in seconds, the model counts them in steps of 40 ms."""
@@ -24,7 +26,30 @@ def test_a_word_cut_between_two_chunks_is_kept_once_and_whole(monkeypatch):
     ]
 
 
-def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch):
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ([word("да", 28, 28.4), word("нет", 29, 29.4)], [word("нет", 0.96, 1.36)]),
+        ([word("да", 28, 28.4), word("нет", 28.96, 29.36)], [word("нет", 1, 1.4)]),
+        ([word("да", 28.4, 29.2), word("нет", 29.2, 29.6)], [word("нет", 1.12, 1.52)]),
+    ],
+)
+def test_a_word_on_the_border_is_neither_lost_nor_doubled(monkeypatch, first, second):
+    for name in ("torch", "transformers", "transformers.utils"):
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    from gigaam_transcribe import add_words
+
+    words = []
+    add_words(words, first, 0, 0)
+    add_words(words, second, 28, 29)
+
+    assert [item["word"] for item in words] == ["да", "нет"]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "parts"), [(1, [1]), (28.5, [28.5]), (30, [30]), (31, [30, 3]), (40, [30, 12])]
+)
+def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch, seconds, parts):
     for name in ("torch", "transformers", "transformers.utils"):
         monkeypatch.setitem(sys.modules, name, MagicMock())
     from gigaam_transcribe import SAMPLE_RATE, transcribe
@@ -32,7 +57,7 @@ def test_a_long_recording_is_read_in_overlapping_parts(monkeypatch):
     processor = MagicMock(return_value={})
     processor.batch_decode.return_value.word_offsets = [[word("да", 1.2, 2)]]
 
-    words = transcribe(processor, MagicMock(), [0.0] * (SAMPLE_RATE * 40))
+    words = transcribe(processor, MagicMock(), [0.0] * int(SAMPLE_RATE * seconds))
 
-    assert [len(call.args[0]) / SAMPLE_RATE for call in processor.call_args_list] == [30, 12]
-    assert [item["start"] for item in words] == [1.2, 29.2]
+    assert [len(call.args[0]) / SAMPLE_RATE for call in processor.call_args_list] == parts
+    assert [item["start"] for item in words] == [1.2, 29.2][: len(parts)]

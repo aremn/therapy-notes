@@ -11,6 +11,9 @@ namespace AudioRecorderTrayApp
     // Accepts either a JSON array of strings or a single string; returns a List<string>.
     public sealed class FlexibleStringListConverter : System.Text.Json.Serialization.JsonConverter<List<string>>
     {
+        // Without it "null" never gets to Read, and the list becomes null.
+        public override bool HandleNull => true;
+
         public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.Null)

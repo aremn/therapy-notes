@@ -17,7 +17,7 @@ namespace AudioRecorderTrayApp
             if (string.IsNullOrWhiteSpace(text))
                 return text;
 
-            var inputFile = Path.Combine(Path.GetTempPath(), $"natasha_input_{Guid.NewGuid():N}.txt");
+            var inputFile = WorkFiles.NewPath(".txt");
             string result;
             try
             {

@@ -97,6 +97,7 @@ namespace AudioRecorderTrayApp.Services
         public async Task<(int Saved, int Failed)> ProcessUnfinishedAsync()
         {
             var (saved, failed) = (0, 0);
+            WorkFiles.DeleteLeftovers();
             foreach (var recording in UnfinishedRecording.TakeAll())
             {
                 try

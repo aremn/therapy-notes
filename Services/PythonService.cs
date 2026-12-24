@@ -41,6 +41,8 @@ namespace AudioRecorderTrayApp.Services
             catch (OperationCanceledException)
             {
                 process.Kill(entireProcessTree: true);
+                // Until it is gone, its input file cannot be deleted.
+                await process.WaitForExitAsync(CancellationToken.None);
                 throw;
             }
 

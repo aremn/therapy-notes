@@ -9,7 +9,6 @@ import json
 import os
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 from google import genai
@@ -34,7 +33,7 @@ def check(before: list[str], after: list[str]) -> None:
     for number, (old, new) in enumerate(zip(before, after, strict=True)):
         if PREFIX.findall(old) != PREFIX.findall(new):
             raise EnhancementError(f"the speaker changed in line {number}")
-        if Counter(ALIAS.findall(old)) != Counter(ALIAS.findall(new)):
+        if ALIAS.findall(old) != ALIAS.findall(new):
             raise EnhancementError(f"the aliases changed in line {number}")
 
 

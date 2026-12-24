@@ -22,7 +22,7 @@ namespace AudioRecorderTrayApp.Services
     {
         public static async Task<List<SpeakerSegment>> TranscribeFileToSegmentsAsync(string filePath, string speakerLabel, CancellationToken ct = default)
         {
-            var prepared = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.wav");
+            var prepared = WorkFiles.NewPath(".wav");
             try
             {
                 await Task.Run(() => ConvertForModel(filePath, prepared), ct);

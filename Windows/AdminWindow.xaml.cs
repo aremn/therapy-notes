@@ -46,7 +46,7 @@ namespace AudioRecorderTrayApp
                 var silence = CreateSilence();
                 try
                 {
-                    var client = CurrentClientService.CurrentClient;
+                    var client = MainWindow.SelectedClient;
                     return await UploadOrchestrator.ProcessAndUploadAsync(isTherapist
                         ? new RecordedAudio(path, silence, 0, client, DateTime.UtcNow)
                         : new RecordedAudio(silence, path, 0, client, DateTime.UtcNow));
@@ -108,7 +108,7 @@ namespace AudioRecorderTrayApp
 
         private static string CreateSilence()
         {
-            var path = Path.Combine(Path.GetTempPath(), $"silent_{Guid.NewGuid():N}.wav");
+            var path = WorkFiles.NewPath(".wav");
             var format = new WaveFormat(16000, 16, 1);
             using var writer = new WaveFileWriter(path, format);
             writer.Write(new byte[format.AverageBytesPerSecond], 0, format.AverageBytesPerSecond);
