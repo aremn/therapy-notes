@@ -31,7 +31,7 @@ namespace AudioRecorderTrayApp.Services
                 if (s.End > lastEnd)
                     lastEnd = s.End;
             var duration = audio.DurationSeconds > 0 ? audio.DurationSeconds : (int)Math.Round(lastEnd);
-            return SaveAndUpload(pipeline, duration, "Сессия", audio.Client);
+            return SaveAndUpload(pipeline, duration, "Сессия", audio.Client, audio.StartedAtUtc);
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)
@@ -83,14 +83,14 @@ namespace AudioRecorderTrayApp.Services
             var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
             var duration = segments.Count * 5;
-            return SaveAndUpload(pipeline, duration, "Сессия (текст)", client);
+            return SaveAndUpload(pipeline, duration, "Сессия (текст)", client, DateTime.UtcNow);
         }
 
         /// <summary>
         /// Saves the session on this computer, then sends the redacted text in the background.
         /// A session whose alias map or segments cannot be saved is not uploaded: its report could never be read.
         /// </summary>
-        private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client)
+        private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix, Client? client, DateTime startedAtUtc)
         {
             var id = Guid.NewGuid().ToString("D");
             // Several spellings of one name share an alias, so this cannot be ToDictionary.
@@ -102,9 +102,9 @@ namespace AudioRecorderTrayApp.Services
             SessionStore.AddOrUpdate(new SessionStore.SessionMeta
             {
                 Id = id,
-                CreatedAtUtc = DateTime.UtcNow,
+                CreatedAtUtc = startedAtUtc,
                 DurationSeconds = duration,
-                Title = $"{titlePrefix} {DateTime.Now:dd.MM.yyyy HH:mm}",
+                Title = $"{titlePrefix} {startedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}",
                 ClientId = client?.Id
             });
             Logger.Info($"Session saved locally id={id}");

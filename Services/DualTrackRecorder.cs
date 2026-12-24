@@ -18,17 +18,15 @@ namespace AudioRecorderTrayApp.Services
         private int _interrupted;
         private readonly TaskCompletionSource _micStopped = new(), _loopbackStopped = new();
         public event Action<Exception>? Interrupted;
-        public string? MicPath { get; private set; }
-        public string? SystemPath { get; private set; }
 
-        public async Task StartAsync()
+        public Task<(string Mic, string System)> StartAsync()
         {
             Logger.Info("DualTrackRecorder.StartAsync");
             var appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AudioRecorderTrayApp", "temp");
             Directory.CreateDirectory(appDir);
-            MicPath = Path.Combine(appDir, $"mic_{Guid.NewGuid():N}.wav");
-            SystemPath = Path.Combine(appDir, $"sys_{Guid.NewGuid():N}.wav");
-            Logger.Info($"Paths: mic={MicPath}, sys={SystemPath}");
+            var micPath = Path.Combine(appDir, $"mic_{Guid.NewGuid():N}.wav");
+            var systemPath = Path.Combine(appDir, $"sys_{Guid.NewGuid():N}.wav");
+            Logger.Info($"Paths: mic={micPath}, sys={systemPath}");
             MMDevice? micDevice = null;
             try
             {
@@ -49,8 +47,8 @@ namespace AudioRecorderTrayApp.Services
 
             _mic = micDevice != null ? new WasapiCapture(micDevice) : new WasapiCapture();
             _loopback = new WasapiLoopbackCapture();
-            _micWriter = new WaveFileWriter(MicPath!, _mic.WaveFormat);
-            _loopWriter = new WaveFileWriter(SystemPath!, _loopback.WaveFormat);
+            _micWriter = new WaveFileWriter(micPath, _mic.WaveFormat);
+            _loopWriter = new WaveFileWriter(systemPath, _loopback.WaveFormat);
             Logger.Info($"Formats: mic={_mic.WaveFormat}, loop={_loopback.WaveFormat}");
             _mic.DataAvailable += (_, a) => Write(_micWriter, a);
             _loopback.DataAvailable += (_, a) => Write(_loopWriter, a);
@@ -68,19 +66,30 @@ namespace AudioRecorderTrayApp.Services
             _loopback.StartRecording();
             _sw.Restart();
             Logger.Info("DualTrackRecorder.Started");
-            await Task.CompletedTask;
+            return Task.FromResult((micPath, systemPath));
         }
 
         private void Write(WaveFileWriter? writer, WaveInEventArgs audio)
         {
             try
             {
-                writer?.Write(audio.Buffer, 0, audio.BytesRecorded);
+                if (writer != null)
+                    Append(writer, audio.Buffer, audio.BytesRecorded);
             }
             catch (Exception ex)
             {
                 Interrupt(ex);
             }
+        }
+
+        /// <summary>Completes the file every few seconds, so a crash loses only the last of them.</summary>
+        internal static void Append(WaveFileWriter track, byte[] buffer, int count)
+        {
+            var portion = track.WaveFormat.AverageBytesPerSecond * 5;
+            var before = track.Length / portion;
+            track.Write(buffer, 0, count);
+            if (track.Length / portion != before)
+                track.Flush();
         }
 
         private void Interrupt(Exception? error)
@@ -91,7 +100,7 @@ namespace AudioRecorderTrayApp.Services
             Interrupted?.Invoke(error);
         }
 
-        public async Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync()
+        public async Task<int> StopAsync()
         {
             Logger.Info("DualTrackRecorder.StopAsync");
             try
@@ -118,8 +127,8 @@ namespace AudioRecorderTrayApp.Services
             DisposeWriters();
             DisposeCaptures();
             var duration = (int)Math.Round(_sw.Elapsed.TotalSeconds);
-            Logger.Info($"DualTrackRecorder.Stopped duration={duration}s mic={MicPath} sys={SystemPath}");
-            return (MicPath, SystemPath, duration);
+            Logger.Info($"DualTrackRecorder.Stopped duration={duration}s");
+            return duration;
         }
 
         private void DisposeWriters()

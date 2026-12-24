@@ -64,6 +64,7 @@ namespace AudioRecorderTrayApp
             CurrentClientService.CurrentClientChanged += OnCurrentClientChanged;
             ClientStore.ClientsChanged += OnClientsChanged;
             await LoadClientsAsync();
+            await ProcessUnfinishedAsync();
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -92,6 +93,7 @@ namespace AudioRecorderTrayApp
             SessionStore.SessionsChanged -= OnSessionsChanged;
             CurrentClientService.CurrentClientChanged -= OnCurrentClientChanged;
             ClientStore.ClientsChanged -= OnClientsChanged;
+            _recording.Dispose();
             _callDetector?.Dispose();
             _hotkey?.Dispose();
             _trayIcon.Dispose();
@@ -183,6 +185,15 @@ namespace AudioRecorderTrayApp
                 Logger.Error($"Recording was not processed: {ex}");
                 new NotificationWindow($"Ошибка обработки: {ex.Message}").Show();
             }
+        }
+
+        private async Task ProcessUnfinishedAsync()
+        {
+            var (saved, failed) = await _recording.ProcessUnfinishedAsync();
+            if (saved > 0)
+                new NotificationWindow($"Сохранены сессии, запись которых прервалась при закрытии программы: {saved}").Show();
+            if (failed > 0)
+                new NotificationWindow($"Не удалось обработать прерванные записи: {failed}. Аудио сохранено, попытка повторится при следующем запуске.").Show();
         }
 
         private async Task OnRecordingInterrupted(Exception error)
@@ -507,6 +518,10 @@ namespace AudioRecorderTrayApp
 
         private void ExitMenuItem_Click(object sender, RoutedEventArgs e)
         {
+            if (_recording.IsRecording && System.Windows.MessageBox.Show(
+                    "Идёт запись. Выйти?\n\nЗаписанная часть сохранится и будет обработана при следующем запуске.",
+                    "Идёт запись", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
             _shutdown = true;
             System.Windows.Application.Current.Shutdown();
         }

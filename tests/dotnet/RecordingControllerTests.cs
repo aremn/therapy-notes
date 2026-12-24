@@ -1,18 +1,38 @@
 using System.IO;
 using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
+using NAudio.Wave;
 using Xunit;
 
-public class RecordingControllerTests
+[Collection("Private files")]
+public sealed class RecordingControllerTests : IDisposable
 {
+    private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;
+    private readonly string _originalRoot = PrivateFile.Root;
+
+    public RecordingControllerTests() => PrivateFile.Root = _folder;
+
+    public void Dispose()
+    {
+        PrivateFile.Root = _originalRoot;
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private string NewTrack()
+    {
+        var path = Path.Combine(_folder, $"{Guid.NewGuid():N}.wav");
+        File.WriteAllText(path, "audio");
+        return path;
+    }
+
     private sealed class FakeRecorder(Exception? startError = null, string mic = "mic.wav", string system = "system.wav") : IRecorder
     {
         public event Action<Exception>? Interrupted;
         public void Break(Exception error) => Interrupted?.Invoke(error);
         public bool Disposed { get; private set; }
-        public Task StartAsync() => startError == null ? Task.CompletedTask : Task.FromException(startError);
-        public Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync() =>
-            Task.FromResult<(string?, string?, int)>((mic, system, 60));
+        public Task<(string Mic, string System)> StartAsync() =>
+            startError == null ? Task.FromResult((mic, system)) : Task.FromException<(string, string)>(startError);
+        public Task<int> StopAsync() => Task.FromResult(60);
         public void Dispose() => Disposed = true;
     }
 
@@ -33,7 +53,7 @@ public class RecordingControllerTests
         await recording.StartAsync(Oleg);
 
         Assert.Equal("session", await recording.StopAsync());
-        Assert.Equal(new RecordedAudio("mic.wav", "system.wav", 60, Anna), processed);
+        Assert.Equal(new RecordedAudio("mic.wav", "system.wav", 60, Anna, processed!.StartedAtUtc), processed);
         Assert.Equal(RecordingStatus.WaitingForAnalysis, recording.Status);
     }
 
@@ -41,7 +61,7 @@ public class RecordingControllerTests
     public async Task Progress_of_an_earlier_session_does_not_hide_the_current_recording()
     {
         var transcription = new TaskCompletionSource<string>();
-        var recording = new RecordingController(() => new FakeRecorder(), _ => transcription.Task);
+        using var recording = new RecordingController(() => new FakeRecorder(), _ => transcription.Task);
         await recording.StartAsync(Anna);
         var first = recording.StopAsync();
         Assert.Equal(RecordingStatus.Preparing, recording.Status);
@@ -90,7 +110,7 @@ public class RecordingControllerTests
     [InlineData(false)]
     public async Task Recording_is_deleted_only_after_its_transcript_is_saved(bool saved)
     {
-        string mic = Path.GetTempFileName(), system = Path.GetTempFileName();
+        string mic = NewTrack(), system = NewTrack();
         var recording = new RecordingController(
             () => new FakeRecorder(mic: mic, system: system),
             _ => saved ? Task.FromResult("session") : Task.FromException<string>(new IOException("disk full")));
@@ -99,8 +119,6 @@ public class RecordingControllerTests
         await Record.ExceptionAsync(recording.StopAsync);
 
         Assert.Equal((!saved, !saved), (File.Exists(mic), File.Exists(system)));
-        File.Delete(mic);
-        File.Delete(system);
     }
 
     [Fact]
@@ -113,5 +131,65 @@ public class RecordingControllerTests
         await Assert.ThrowsAsync<InvalidOperationException>(recording.StopAsync);
 
         Assert.Equal(RecordingStatus.Ready, recording.Status);
+    }
+
+    [Fact]
+    public async Task Recording_cut_off_by_an_exit_is_processed_once_at_the_next_start()
+    {
+        string mic = NewTrack(), system = NewTrack();
+        var first = new RecordingController(() => new FakeRecorder(mic: mic, system: system), _ => Task.FromResult("never"));
+        await first.StartAsync(Anna);
+
+        var processed = new List<RecordedAudio>();
+        RecordingController NextStart() => new(() => new FakeRecorder(), audio =>
+        {
+            processed.Add(audio);
+            return Task.FromResult("session");
+        });
+        // Another copy of the program must not touch a recording that is still running.
+        Assert.Equal((0, 0), await NextStart().ProcessUnfinishedAsync());
+        first.Dispose();
+
+        Assert.Equal((1, 0), await NextStart().ProcessUnfinishedAsync());
+        Assert.Equal((0, 0), await NextStart().ProcessUnfinishedAsync());
+        var audio = Assert.Single(processed);
+        Assert.Equal(("anna", mic, system, 0), (audio.Client!.Id, audio.MicPath, audio.SystemPath, audio.DurationSeconds));
+        Assert.False(File.Exists(mic) || File.Exists(system));
+    }
+
+    [Fact]
+    public async Task Failed_processing_is_tried_again_at_the_next_start()
+    {
+        var mic = NewTrack();
+        var works = false;
+        RecordingController Program() => new(() => new FakeRecorder(mic: mic, system: NewTrack()),
+            _ => works ? Task.FromResult("session") : Task.FromException<string>(new IOException("no model")));
+        var recording = Program();
+        await recording.StartAsync(Anna);
+        await Assert.ThrowsAsync<IOException>(recording.StopAsync);
+
+        Assert.Equal((0, 1), await Program().ProcessUnfinishedAsync());
+        Assert.True(File.Exists(mic));
+        works = true;
+        Assert.Equal((1, 0), await Program().ProcessUnfinishedAsync());
+        Assert.False(File.Exists(mic));
+    }
+
+    [Fact]
+    public void Track_can_be_read_when_the_program_ended_without_closing_it()
+    {
+        var path = Path.Combine(_folder, "track.wav");
+        var second = new byte[16_000 * 2];
+        using var writer = new WaveFileWriter(path, new WaveFormat(16_000, 16, 1));
+        for (var i = 0; i < 12; i++)
+            DualTrackRecorder.Append(writer, second, second.Length);
+
+        // What a crash leaves on the disk.
+        var left = Path.Combine(_folder, "left.wav");
+        using (var open = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var copy = File.Create(left))
+            open.CopyTo(copy);
+        using var reader = new WaveFileReader(left);
+        Assert.InRange(reader.TotalTime.TotalSeconds, 10, 12);
     }
 }

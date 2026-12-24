@@ -5,6 +5,7 @@ using AudioRecorderTrayApp.Models;
 using AudioRecorderTrayApp.Services;
 using Xunit;
 
+[Collection("Private files")]
 public sealed class PrivateFileTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("therapy-notes-").FullName;

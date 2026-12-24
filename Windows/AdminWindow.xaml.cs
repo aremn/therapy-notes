@@ -48,8 +48,8 @@ namespace AudioRecorderTrayApp
                 {
                     var client = CurrentClientService.CurrentClient;
                     return await UploadOrchestrator.ProcessAndUploadAsync(isTherapist
-                        ? new RecordedAudio(path, silence, 0, client)
-                        : new RecordedAudio(silence, path, 0, client));
+                        ? new RecordedAudio(path, silence, 0, client, DateTime.UtcNow)
+                        : new RecordedAudio(silence, path, 0, client, DateTime.UtcNow));
                 }
                 finally
                 {

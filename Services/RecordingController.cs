@@ -1,4 +1,3 @@
-using System.IO;
 using AudioRecorderTrayApp.Models;
 
 namespace AudioRecorderTrayApp.Services
@@ -16,20 +15,24 @@ namespace AudioRecorderTrayApp.Services
     {
         /// <summary>Raised once, on any thread, when a device or the disk fails during a recording.</summary>
         event Action<Exception>? Interrupted;
-        Task StartAsync();
-        Task<(string? micPath, string? systemPath, int durationSeconds)> StopAsync();
+        /// <summary>Returns the files of the two tracks. They can be read even if the program ends without StopAsync.</summary>
+        Task<(string Mic, string System)> StartAsync();
+
+        /// <summary>Returns the duration in seconds.</summary>
+        Task<int> StopAsync();
     }
 
-    public sealed record RecordedAudio(string MicPath, string SystemPath, int DurationSeconds, Client? Client);
+    /// <param name="DurationSeconds">0 if not known. Then the end of the last phrase is used.</param>
+    public sealed record RecordedAudio(string MicPath, string SystemPath, int DurationSeconds, Client? Client, DateTime StartedAtUtc);
 
     /// <summary>
     /// Records one session at a time. Earlier sessions are processed in the background, and their
     /// progress never hides that a recording is running. Call it from one thread.
     /// </summary>
-    public sealed class RecordingController(Func<IRecorder> createRecorder, Func<RecordedAudio, Task<string>> process)
+    public sealed class RecordingController(Func<IRecorder> createRecorder, Func<RecordedAudio, Task<string>> process) : IDisposable
     {
         private IRecorder? _recorder;
-        private Client? _client;
+        private UnfinishedRecording? _recording;
         private bool _switching;
 
         public event Action? Changed;
@@ -49,8 +52,9 @@ namespace AudioRecorderTrayApp.Services
             recorder.Interrupted += error => Interrupted?.Invoke(error);
             try
             {
-                await recorder.StartAsync();
-                (_recorder, _client) = (recorder, client);
+                var (mic, system) = await recorder.StartAsync();
+                _recording = UnfinishedRecording.Begin(new RecordedAudio(mic, system, 0, client, DateTime.UtcNow));
+                _recorder = recorder;
             }
             catch
             {
@@ -68,53 +72,73 @@ namespace AudioRecorderTrayApp.Services
         /// <summary>Returns the id of the saved session, or null if nothing was being recorded.</summary>
         public async Task<string?> StopAsync()
         {
-            if (_switching || _recorder is not { } recorder || _client is not { } client)
+            if (_switching || _recorder is not { } recorder || _recording is not { } recording)
                 return null;
             _switching = true;
-            RecordedAudio audio;
+            int seconds;
             try
             {
-                var (mic, system, seconds) = await recorder.StopAsync();
-                audio = new RecordedAudio(
-                    mic ?? throw new InvalidOperationException("Не удалось сохранить запись микрофона."),
-                    system ?? throw new InvalidOperationException("Не удалось сохранить системный звук."),
-                    seconds, client);
+                seconds = await recorder.StopAsync();
             }
             finally
             {
-                _recorder = null;
+                (_recorder, _recording) = (null, null);
                 _switching = false;
                 recorder.Dispose();
                 Show(RecordingStatus.Ready);
             }
 
-            Show(RecordingStatus.Preparing);
-            try
+            return await ProcessAsync(recording, recording.Audio with { DurationSeconds = seconds });
+        }
+
+        /// <summary>
+        /// Processes what earlier runs recorded but did not finish. One that fails again stays for the next start.
+        /// </summary>
+        public async Task<(int Saved, int Failed)> ProcessUnfinishedAsync()
+        {
+            var (saved, failed) = (0, 0);
+            foreach (var recording in UnfinishedRecording.TakeAll())
             {
-                var sessionId = await process(audio);
-                // The transcript is saved. After a failure the recording stays, so the session is not lost.
-                Delete(audio.MicPath);
-                Delete(audio.SystemPath);
-                Show(RecordingStatus.WaitingForAnalysis);
-                return sessionId;
+                try
+                {
+                    await ProcessAsync(recording, recording.Audio);
+                    saved++;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"The recording {recording.Audio.MicPath} was not processed: {ex}");
+                    failed++;
+                }
             }
-            catch
+
+            return (saved, failed);
+        }
+
+        private async Task<string> ProcessAsync(UnfinishedRecording recording, RecordedAudio audio)
+        {
+            using (recording)
             {
-                Show(RecordingStatus.Ready);
-                throw;
+                Show(RecordingStatus.Preparing);
+                try
+                {
+                    var sessionId = await process(audio);
+                    recording.Finish();
+                    Show(RecordingStatus.WaitingForAnalysis);
+                    return sessionId;
+                }
+                catch
+                {
+                    Show(RecordingStatus.Ready);
+                    throw;
+                }
             }
         }
 
-        private static void Delete(string path)
+        /// <summary>Closes the audio files. The next start of the program processes them.</summary>
+        public void Dispose()
         {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Error($"The recording {path} was not deleted: {ex.Message}");
-            }
+            _recorder?.Dispose();
+            _recording?.Dispose();
         }
 
         public void Show(RecordingStatus status)
