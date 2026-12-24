@@ -1,12 +1,33 @@
 # Therapy notes
 
-Windows application for recording sessions, local Russian transcription, PII redaction and structured reports.
+Windows application that turns a therapy session into a structured report. Speech recognition runs on the therapist's computer, and personal data is replaced with aliases before any text is sent to a cloud model.
 
-WPF on .NET 9, NAudio, SQLite, GigaAM, Natasha and Supabase. Audio processing runs locally. Report and chat requests use configured cloud services.
+Used in production by psychotherapists. This is a cleaned copy with no session data, credentials or server code.
+
+## Data flow
+
+```mermaid
+flowchart LR
+    subgraph PC[Therapist's computer]
+        M[Microphone and system audio] --> G[GigaAM speech recognition]
+        G --> D[Merged dialogue]
+        D --> N[PII redaction]
+        N --> K[(Alias map)]
+    end
+    N -->|text with aliases| C[Cloud model]
+    C -->|report with aliases| V[Report view]
+    K --> V
+```
+
+- **Two audio tracks.** The therapist and the client are recorded separately, so speakers are known without diarization.
+- **Reversible redaction.** Names, organizations, places, emails, phones, links, dates and addresses become aliases such as `[PERSON_1]`. One value keeps one alias through the session, and the map stays on the computer.
+- **Fails closed.** If redaction fails, processing stops and nothing is uploaded.
+
+WPF on .NET 9, NAudio, SQLite, GigaAM, Natasha and Supabase.
 
 ## Build
 
-Requires Windows, the .NET 9 SDK and Python 3.11+.
+Requires Windows, the .NET 9 SDK and Python 3.11.
 
 ```powershell
 python -m venv .venv
@@ -14,19 +35,27 @@ python -m venv .venv
 dotnet build AudioRecorderTrayApp.csproj -c Release
 ```
 
-Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting the application. Set `GEMINI_API_KEY` to enable text enhancement. `UPDATE_FEED_URL` is optional; updates are skipped when it is unset.
+Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting. `GEMINI_API_KEY` enables text enhancement. `UPDATE_FEED_URL` is optional. Choose the Python environment in the settings. Models download on first use.
 
-The Supabase tables, authentication configuration and Edge Functions must be deployed separately. Their server implementation is not included here.
+Reports need Supabase tables and Edge Functions that are not included.
 
-Use the Python path setting to select your local environment. Model files download on first use and are excluded from Git.
+```powershell
+dotnet test tests/dotnet/Tests.csproj
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest tests/python
+```
 
 ## Code
 
-- `Audio/`: microphone and system-audio capture.
-- `Services/`: transcription, storage, redaction and report processing.
-- `Core/`: application settings, encryption and service integration.
-- `Windows/`: WPF views.
-- `Models/`: stored domain entities.
-- `gigaam_server.py`, `natasha_redact.py`, `enhancer.py`: Python processing.
+| Path | Contents |
+| --- | --- |
+| `Audio/` | Microphone and system audio capture |
+| `Services/` | Transcription, redaction, storage and upload |
+| `Core/` | Settings, model downloads and service clients |
+| `Windows/` | WPF views |
+| `natasha_redact.py`, `gigaam_server.py` | Entity detection and speech recognition |
 
-Recordings, transcripts, mappings and encryption keys are runtime data. No session data or configured credentials are included.
+## Limits
+
+- Entity recognition misses some names. Redaction lowers the risk but does not make text anonymous.
+- The alias map is an unencrypted JSON file in the user's profile. It relies on Windows account and disk protection.
