@@ -77,9 +77,7 @@ namespace AudioRecorderTrayApp
                 Logger.Info($"[Natasha] Created temp input file: {tempInputFile}");
                 if (AppSettings.Current.VerboseTranscriberLogging)
                 {
-                    var prev = text.Length > 200 ? text.Substring(0, 200) + "…" : text;
-                    prev = prev.Replace("\r", " ").Replace("\n", " ");
-                    Logger.Info($"[Natasha] input_len={text.Length}, preview=\"{prev}\"");
+                    Logger.Info($"[Natasha] input_len={text.Length}");
                 }
 
                 var result = await PythonService.RunScriptAsync(scriptPath, $"\"{tempInputFile}\"");
@@ -97,10 +95,8 @@ namespace AudioRecorderTrayApp
                         var ip = Count("IP");
                         var card = Count("CARD");
                         var phone = Count("PHONE");
-                        var outPrev = cleaned.Length > 200 ? cleaned.Substring(0, 200) + "…" : cleaned;
-                        outPrev = outPrev.Replace("\r", " ").Replace("\n", " ");
                         Logger.Info($"[Natasha] tags NAME={name}, DATE={date}, ADDR={addr}, EMAIL={email}, URL={url}, IP={ip}, CARD={card}, PHONE={phone}");
-                        Logger.Info($"[Natasha] output_len={cleaned.Length}, preview=\"{outPrev}\"");
+                        Logger.Info($"[Natasha] output_len={cleaned.Length}");
                     }
 
                     return cleaned;

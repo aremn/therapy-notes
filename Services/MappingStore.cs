@@ -128,26 +128,5 @@ namespace AudioRecorderTrayApp.Services
             {
             }
         }
-
-        public static void DebugDump(string recordingId, Dictionary<string, string>? aliasToOriginal)
-        {
-            try
-            {
-                var logPath = Path.Combine(RootDir, "mappingstore.log");
-                var count = aliasToOriginal?.Count ?? 0;
-                var sample = aliasToOriginal == null ? new Dictionary<string, int>() : aliasToOriginal.Take(5).ToDictionary(kv => kv.Key, kv => kv.Value?.Length ?? 0);
-                var payload = new
-                {
-                    id = recordingId,
-                    count,
-                    sample
-                };
-                var line = $"[{DateTime.UtcNow:O}] DEBUG_DUMP {JsonSerializer.Serialize(payload)}" + Environment.NewLine;
-                File.AppendAllText(logPath, line, Encoding.UTF8);
-            }
-            catch
-            {
-            }
-        }
     }
 }

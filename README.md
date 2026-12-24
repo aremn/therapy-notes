@@ -22,6 +22,7 @@ flowchart LR
 - **Two audio tracks.** The therapist and the client are recorded separately, so speakers are known without diarization.
 - **Reversible redaction.** Names, organizations, places, emails, phones, links, dates and addresses become aliases such as `[PERSON_1]`. One value keeps one alias through the session, and the map stays on the computer.
 - **Fails closed.** If redaction fails, processing stops and nothing is uploaded.
+- **Logs hold no session text.** They record sizes, timings and errors only.
 
 WPF on .NET 9, NAudio, SQLite, GigaAM, Natasha and Supabase.
 

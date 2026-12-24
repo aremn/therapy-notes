@@ -32,141 +32,7 @@ namespace AudioRecorderTrayApp.Services
                 if (s.End > lastEnd)
                     lastEnd = s.End;
             var duration = durationOverrideSeconds ?? (int)Math.Round(lastEnd);
-            var aliasToOriginal = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var kv in pipeline.Mapping.Map)
-            {
-                aliasToOriginal[kv.Value] = kv.Key;
-            }
-
-            var id = Guid.NewGuid().ToString("D");
-            Logger.Info($"Local persist begin id={id}");
-            try
-            {
-                MappingStore.DebugDump(id, aliasToOriginal);
-                MappingStore.Save(id, aliasToOriginal);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"MappingStore.Save failed for id={id}: {ex.Message}");
-            }
-
-            try
-            {
-                SegmentsStore.Save(id, pipeline.Segments);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn($"SegmentsStore.Save failed for id={id}: {ex.Message}");
-            }
-
-            Logger.Info($"Local persist end id={id}");
-            try
-            {
-                var currentClient = CurrentClientService.CurrentClient;
-                var localClientId = currentClient?.Id;
-                var remoteClientId = currentClient?.RemoteId;
-                SessionStore.AddOrUpdate(new SessionStore.SessionMeta { Id = id, CreatedAtUtc = DateTime.UtcNow, DurationSeconds = duration, Title = $"Сессия {DateTime.Now:dd.MM.yyyy HH:mm}", ClientId = localClientId });
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        string textToAnalyze = pipeline.PlainText;
-                        if (AppSettings.Current.UseTextEnhancement)
-                        {
-                            try
-                            {
-                                Logger.Info("Enhancing anonymized text...");
-                                var enhancedText = await TextEnhancementService.EnhanceAsync(pipeline.PlainText);
-                                if (!string.IsNullOrWhiteSpace(enhancedText))
-                                {
-                                    textToAnalyze = enhancedText;
-                                    Logger.Info($"Text enhanced: {pipeline.PlainText.Length} -> {enhancedText.Length} chars");
-                                    try
-                                    {
-                                        DialogueStore.Save(id, enhancedText);
-                                        Logger.Info($"Enhanced text saved locally for id={id}");
-                                    }
-                                    catch (Exception saveEx)
-                                    {
-                                        Logger.Error($"Failed to save enhanced text for id={id}: {saveEx.Message}");
-                                    }
-
-                                    try
-                                    {
-                                        var updated = TryApplyEnhancedTextToSegments(enhancedText, pipeline.Segments);
-                                        if (updated != null)
-                                        {
-                                            SegmentsStore.Save(id, updated);
-                                            Logger.Info($"Segments updated with enhanced text for id={id}");
-                                        }
-                                    }
-                                    catch (Exception segEx)
-                                    {
-                                        Logger.Warn($"Failed to update segments with enhanced text for id={id}: {segEx.Message}");
-                                    }
-                                }
-                                else
-                                {
-                                    Logger.Warn("Text enhancement returned empty result, using original text");
-                                    try
-                                    {
-                                        DialogueStore.Save(id, pipeline.PlainText);
-                                    }
-                                    catch (Exception saveEx)
-                                    {
-                                        Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                                    }
-                                }
-                            }
-                            catch (Exception enhanceEx)
-                            {
-                                Logger.Warn($"Text enhancement failed, using original text: {enhanceEx.Message}");
-                                try
-                                {
-                                    DialogueStore.Save(id, pipeline.PlainText);
-                                }
-                                catch (Exception saveEx)
-                                {
-                                    Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Logger.Info("Text enhancement disabled, using original anonymized text");
-                            try
-                            {
-                                DialogueStore.Save(id, pipeline.PlainText);
-                            }
-                            catch (Exception saveEx)
-                            {
-                                Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                            }
-                        }
-
-                        Logger.Info("Sending text for analysis...");
-                        await TextUploader.UploadAsync(textToAnalyze, duration, id, remoteClientId);
-                        Logger.Info("Text sent for analysis successfully");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn($"Analysis upload failed (will be ignored): {ex.Message}");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"Failed to save session meta or start upload task: {ex.Message}");
-            }
-
-            return new Output
-            {
-                Segments = pipeline.Segments,
-                PlainText = pipeline.PlainText,
-                Mapping = pipeline.Mapping,
-                DurationSeconds = duration,
-                Id = id
-            };
+            return SaveAndUpload(pipeline, duration, "Сессия");
         }
 
         public static async Task<Output> ProcessAndUploadTextAsync(string rawText, CancellationToken ct = default)
@@ -193,7 +59,7 @@ namespace AudioRecorderTrayApp.Services
                 }
                 else
                 {
-                    Logger.Warn($"Line does not specify speaker, marking as 'unknown': '{trimmedLine}'");
+                    Logger.Warn($"Line does not specify speaker, skipping it");
                 }
 
                 if (speaker != "unknown")
@@ -217,136 +83,33 @@ namespace AudioRecorderTrayApp.Services
             var pipeline = await ClientPipeline.BuildAsync(therapistSegments, clientSegments, ct);
             Logger.Info($"Anonymization done: textLen={pipeline.PlainText.Length} mapCount={pipeline.Mapping.Map.Count}");
             var duration = segments.Count * 5;
-            var aliasToOriginal = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var kv in pipeline.Mapping.Map)
-            {
-                aliasToOriginal[kv.Value] = kv.Key;
-            }
+            return SaveAndUpload(pipeline, duration, "Сессия (текст)");
+        }
 
+        /// <summary>
+        /// Saves the session on this computer, then sends the redacted text in the background.
+        /// A session whose alias map or segments cannot be saved is not uploaded: its report could never be read.
+        /// </summary>
+        private static Output SaveAndUpload(ClientPipeline.Result pipeline, int duration, string titlePrefix)
+        {
             var id = Guid.NewGuid().ToString("D");
-            Logger.Info($"Local persist begin id={id}");
-            try
+            // Several spellings of one name share an alias, so this cannot be ToDictionary.
+            var aliasToOriginal = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (original, alias) in pipeline.Mapping.Map)
+                aliasToOriginal[alias] = original;
+            MappingStore.Save(id, aliasToOriginal);
+            SegmentsStore.Save(id, pipeline.Segments);
+            var client = CurrentClientService.CurrentClient;
+            SessionStore.AddOrUpdate(new SessionStore.SessionMeta
             {
-                MappingStore.DebugDump(id, aliasToOriginal);
-                MappingStore.Save(id, aliasToOriginal);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"MappingStore.Save failed for id={id}: {ex.Message}");
-            }
-
-            try
-            {
-                SegmentsStore.Save(id, pipeline.Segments);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn($"SegmentsStore.Save failed for id={id}: {ex.Message}");
-            }
-
-            Logger.Info($"Local persist end id={id}");
-            try
-            {
-                var currentClient = CurrentClientService.CurrentClient;
-                var localClientId = currentClient?.Id;
-                var remoteClientId = currentClient?.RemoteId;
-                SessionStore.AddOrUpdate(new SessionStore.SessionMeta { Id = id, CreatedAtUtc = DateTime.UtcNow, DurationSeconds = duration, Title = $"Сессия (текст) {DateTime.Now:dd.MM.yyyy HH:mm}", ClientId = localClientId });
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        string textToAnalyze = pipeline.PlainText;
-                        if (AppSettings.Current.UseTextEnhancement)
-                        {
-                            try
-                            {
-                                var textToEnhanceSnippet = pipeline.PlainText.Length > 200 ? pipeline.PlainText.Substring(0, 200) + "..." : pipeline.PlainText;
-                                Logger.Info($"Enhancing anonymized text (length: {pipeline.PlainText.Length}). Snippet: '{textToEnhanceSnippet}'");
-                                var enhancedText = await TextEnhancementService.EnhanceAsync(pipeline.PlainText);
-                                if (!string.IsNullOrWhiteSpace(enhancedText))
-                                {
-                                    textToAnalyze = enhancedText;
-                                    var enhancedTextSnippet = enhancedText.Length > 200 ? enhancedText.Substring(0, 200) + "..." : enhancedText;
-                                    Logger.Info($"Text enhanced: {pipeline.PlainText.Length} -> {enhancedText.Length} chars. Snippet: '{enhancedTextSnippet}'");
-                                    try
-                                    {
-                                        DialogueStore.Save(id, enhancedText);
-                                        Logger.Info($"Enhanced text saved locally for id={id}");
-                                    }
-                                    catch (Exception saveEx)
-                                    {
-                                        Logger.Error($"Failed to save enhanced text for id={id}: {saveEx.Message}");
-                                    }
-
-                                    try
-                                    {
-                                        var updated = TryApplyEnhancedTextToSegments(enhancedText, pipeline.Segments);
-                                        if (updated != null)
-                                        {
-                                            SegmentsStore.Save(id, updated);
-                                            Logger.Info($"Segments updated with enhanced text for id={id}");
-                                        }
-                                    }
-                                    catch (Exception segEx)
-                                    {
-                                        Logger.Warn($"Failed to update segments with enhanced text for id={id}: {segEx.Message}");
-                                    }
-                                }
-                                else
-                                {
-                                    Logger.Warn("Text enhancement returned empty result, using original text");
-                                    try
-                                    {
-                                        DialogueStore.Save(id, pipeline.PlainText);
-                                    }
-                                    catch (Exception saveEx)
-                                    {
-                                        Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                                    }
-                                }
-                            }
-                            catch (Exception enhanceEx)
-                            {
-                                Logger.Warn($"Text enhancement failed, using original text: {enhanceEx.Message}");
-                                try
-                                {
-                                    DialogueStore.Save(id, pipeline.PlainText);
-                                }
-                                catch (Exception saveEx)
-                                {
-                                    Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Logger.Info("Text enhancement disabled, using original anonymized text");
-                            try
-                            {
-                                DialogueStore.Save(id, pipeline.PlainText);
-                            }
-                            catch (Exception saveEx)
-                            {
-                                Logger.Error($"Failed to save anonymized text for id={id}: {saveEx.Message}");
-                            }
-                        }
-
-                        var textToAnalyzeSnippetFinal = textToAnalyze.Length > 200 ? textToAnalyze.Substring(0, 200) + "..." : textToAnalyze;
-                        Logger.Info($"Final text to analyze length: {textToAnalyze.Length}. Snippet: '{textToAnalyzeSnippetFinal}'");
-                        Logger.Info("Sending text for analysis...");
-                        await TextUploader.UploadAsync(textToAnalyze, duration, id, remoteClientId);
-                        Logger.Info("Text sent for analysis successfully");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn($"Analysis upload failed (will be ignored): {ex.Message}");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.Error($"Failed to save session meta or start upload task: {ex.Message}");
-            }
+                Id = id,
+                CreatedAtUtc = DateTime.UtcNow,
+                DurationSeconds = duration,
+                Title = $"{titlePrefix} {DateTime.Now:dd.MM.yyyy HH:mm}",
+                ClientId = client?.Id
+            });
+            Logger.Info($"Session saved locally id={id}");
+            _ = Task.Run(() => EnhanceAndUploadAsync(id, pipeline.PlainText, pipeline.Segments, duration, client?.RemoteId));
 
             return new Output
             {
@@ -356,6 +119,23 @@ namespace AudioRecorderTrayApp.Services
                 DurationSeconds = duration,
                 Id = id
             };
+        }
+
+        private static async Task EnhanceAndUploadAsync(string id, string plainText, List<SpeakerSegment> segments, int duration, string? remoteClientId)
+        {
+            try
+            {
+                // Returns the same text when enhancement is off or fails.
+                var text = await TextEnhancementService.EnhanceAsync(plainText);
+                DialogueStore.Save(id, text);
+                if (text != plainText && TryApplyEnhancedTextToSegments(text, segments) is { } updated)
+                    SegmentsStore.Save(id, updated);
+                await TextUploader.UploadAsync(text, duration, id, remoteClientId);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Session {id} was not sent for analysis: {ex}");
+            }
         }
 
         public static List<SpeakerSegment>? TryApplyEnhancedTextToSegments(string enhancedText, List<SpeakerSegment> originalSegments)

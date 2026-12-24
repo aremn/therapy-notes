@@ -50,7 +50,7 @@ namespace AudioRecorderTrayApp.Services
             {
                 Logger.Info($"[Transcribe GigaAM] Using on-demand GigaAM service");
                 stdout = await GigaAmRunner.TranscribeAsync(tempWavPath, ct);
-                Logger.Info($"[Transcribe GigaAM] On-demand service returned: {stdout}");
+                Logger.Info($"[Transcribe GigaAM] On-demand service returned {stdout.Length} characters");
             }
             finally
             {
@@ -63,7 +63,6 @@ namespace AudioRecorderTrayApp.Services
                 throw new Exception("Transcription failed: empty output");
             }
 
-            Logger.Info($"[Transcribe GigaAM] Raw stdout: {stdout}");
             try
             {
                 var parsed = JsonSerializer.Deserialize<GigaAmResult>(stdout);
@@ -72,7 +71,6 @@ namespace AudioRecorderTrayApp.Services
                     var err = parsed?.error ?? "unknown";
                     Logger.Error($"[Transcribe GigaAM] Engine returned an error: {err}");
                     Logger.Error($"[Transcribe GigaAM] Parsed object: success={parsed?.success}, error={parsed?.error}");
-                    Logger.Error($"[Transcribe GigaAM] Full JSON: {stdout}");
                     throw new Exception($"Transcription failed: {err}");
                 }
 
@@ -83,7 +81,7 @@ namespace AudioRecorderTrayApp.Services
             }
             catch (JsonException jsonEx)
             {
-                Logger.Error($"[Transcribe GigaAM] Failed to parse JSON response: {jsonEx.Message}. Response: {stdout}");
+                Logger.Error($"[Transcribe GigaAM] Failed to parse JSON response: {jsonEx.Message}");
                 throw;
             }
         }

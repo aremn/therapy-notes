@@ -8,7 +8,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using Postgrest.Exceptions;
 using AudioRecorderTrayApp.Core;
 
 namespace AudioRecorderTrayApp
@@ -22,67 +21,6 @@ namespace AudioRecorderTrayApp
             if (string.IsNullOrEmpty(s))
                 return string.Empty;
             return s.Length <= max ? s : s.Substring(0, max) + "…";
-        }
-
-        public static async Task SaveMappingRowAsync(string transcriptionId, string mappingJson)
-        {
-            try
-            {
-                var clientKey = await AppSettings.GetOrCreateClientKeyAsync();
-                var enc = EncryptString(mappingJson ?? "{}", clientKey);
-                if (!Guid.TryParse(transcriptionId, out var guid))
-                    return;
-                var envelope = System.Text.Json.JsonSerializer.Serialize(new { ct = enc.Ct, nonce = enc.Nonce, tag = enc.Tag, schema = 1 });
-                var row = new AudioRecorderTrayApp.Models.TranscriptionRow
-                {
-                    Id = guid,
-                    Mapping = envelope
-                };
-                var table = App.Supabase.From<AudioRecorderTrayApp.Models.TranscriptionRow>();
-                const int maxAttempts = 5;
-                for (var attempt = 1; attempt <= maxAttempts; attempt++)
-                {
-                    try
-                    {
-                        var updateResp = await table.Update(row);
-                        var affected = updateResp.Models?.Count ?? 0;
-                        if (affected > 0)
-                        {
-                            Services.Logger.Info($"SaveMappingRowAsync OK (updated {affected} row): id={transcriptionId} bytes={mappingJson?.Length ?? 0}");
-                            break;
-                        }
-                        else if (attempt == maxAttempts)
-                        {
-                            Services.Logger.Warn($"SaveMappingRowAsync: no rows updated after {maxAttempts} attempts (id={transcriptionId}). Row may not exist or RLS blocks.");
-                        }
-                    }
-                    catch (PostgrestException pex)
-                    {
-                        var msg = pex.Content ?? pex.Message;
-                        if (msg?.Contains("row-level security", StringComparison.OrdinalIgnoreCase) == true || msg?.Contains("42501") == true)
-                        {
-                            Services.Logger.Error($"SaveMappingRowAsync RLS blocked update for id={transcriptionId}: {msg}");
-                            break;
-                        }
-
-                        if (attempt == maxAttempts)
-                        {
-                            Services.Logger.Error($"SaveMappingRowAsync failed after {maxAttempts} attempts for id={transcriptionId}: {msg}");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        if (attempt == maxAttempts)
-                            Services.Logger.Error($"SaveMappingRowAsync failed after {maxAttempts} attempts for id={transcriptionId}: {ex.Message}");
-                    }
-
-                    await Task.Delay(700);
-                }
-            }
-            catch (Exception ex)
-            {
-                Services.Logger.Error($"SaveMappingRowAsync failed: {ex.Message}");
-            }
         }
 
         private sealed class EncPayload
@@ -121,16 +59,6 @@ namespace AudioRecorderTrayApp
                 if (AppSettings.Current.NumberTranscriptForLLM)
                 {
                     anonymizedText = NumberLines(anonymizedText);
-                }
-
-                try
-                {
-                    var preview = anonymizedText?.Length > 300 ? anonymizedText.Substring(0, 300) + "..." : anonymizedText;
-                    Services.Logger.Info($"UploadAsync PRE-SEND: length={anonymizedText?.Length ?? 0} preview=\"{preview}\"");
-                    Debug.WriteLine("--- ANONYMIZED TEXT (FULL) ---\n" + (anonymizedText ?? string.Empty) + "\n--- END ANONYMIZED TEXT ---");
-                }
-                catch
-                {
                 }
 
                 var clientKey = await AppSettings.GetOrCreateClientKeyAsync();
@@ -180,15 +108,6 @@ namespace AudioRecorderTrayApp
                         else
                         {
                             okBody = await response.Content.ReadAsStringAsync();
-                            if (AppSettings.Current.VerboseTranscriberLogging)
-                            {
-                                Services.Logger.Info("UploadAsync OK, response body >>>\n" + okBody + "\n<<< END RESPONSE");
-                            }
-                            else
-                            {
-                                Services.Logger.Info($"UploadAsync OK, response preview: {Truncate(okBody, 800)}");
-                            }
-
                             break;
                         }
                     }
@@ -211,7 +130,7 @@ namespace AudioRecorderTrayApp
 
                 if (okBody == null)
                     throw new Exception("Не удалось получить ответ от сервера");
-                Services.Logger.Info($"UploadAsync OK: {Truncate(okBody, 800)}");
+                Services.Logger.Info($"UploadAsync OK: response length={okBody.Length}");
                 try
                 {
                     using var doc = JsonDocument.Parse(okBody);
@@ -258,7 +177,6 @@ namespace AudioRecorderTrayApp
                     Services.Logger.Warn($"UploadAsync: failed to parse remote id from response: {ex.Message}");
                 }
 
-                Debug.WriteLine($"Ответ от Edge Function: {okBody}");
                 System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow("Анализ успешно завершен!").Show());
                 try
                 {
@@ -277,6 +195,7 @@ namespace AudioRecorderTrayApp
                 Services.Logger.Error($"UploadAsync exception: {ex}");
                 Debug.WriteLine($"!!! ОШИБКА ОТПРАВКИ ТЕКСТА: {ex}");
                 System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow($"Ошибка отправки: {ex.Message}").Show());
+                AnalysisFailed?.Invoke();
             }
         }
 
@@ -302,151 +221,6 @@ namespace AudioRecorderTrayApp
             }
 
             return sb.ToString();
-        }
-
-        public static async Task<string?> UploadWithMappingAsync(string dialoguePlainText, Dictionary<string, string> mapping, int durationSeconds)
-        {
-            try
-            {
-                var user = App.Supabase.Auth.CurrentUser;
-                if (user == null)
-                    throw new Exception("Пользователь не аутентифицирован.");
-                if (string.IsNullOrWhiteSpace(dialoguePlainText))
-                    return null;
-                var clientKey = await AppSettings.GetOrCreateClientKeyAsync();
-                var encDialogue = EncryptString(dialoguePlainText ?? string.Empty, clientKey);
-                var mappingJson = JsonSerializer.Serialize(mapping ?? new Dictionary<string, string>());
-                var encMapping = EncryptString(mappingJson ?? string.Empty, clientKey);
-                var body = new
-                {
-                    payload_ct = encDialogue.Ct,
-                    payload_nonce = encDialogue.Nonce,
-                    payload_tag = encDialogue.Tag,
-                    mapping_ct = encMapping.Ct,
-                    mapping_nonce = encMapping.Nonce,
-                    mapping_tag = encMapping.Tag,
-                    mapping_schema_version = 1,
-                    duration_seconds = durationSeconds
-                };
-                var unencryptedDataForLog = new
-                {
-                    dialoguePlainText,
-                    mapping,
-                    durationSeconds
-                };
-                string logMessage = $@"
-                ================= PRE-ENCRYPTION PAYLOAD (START) =================
-                Timestamp: {DateTime.UtcNow:o}
-                Uploading data to Edge Function 'submit-for-analysis'.
-
-                --- DIALOGUE PLAIN TEXT ---
-                {dialoguePlainText}
-
-                --- MAPPING JSON ---
-                {mappingJson}
-
-                --- DURATION ---
-                {durationSeconds} seconds
-
-                ================== PRE-ENCRYPTION PAYLOAD (END) ==================
-                ";
-                Services.Logger.Info(logMessage);
-                System.Diagnostics.Debug.WriteLine(logMessage);
-                var edgeFunctionUrl = App.SupabaseBaseUrl + "/functions/v1/submit-for-analysis";
-                Services.Logger.Info($"UploadWithMapping: duration={durationSeconds} dialogueLen={(dialoguePlainText?.Length ?? 0)} mappingCount={(mapping?.Count ?? 0)}");
-                var maxAttempts2 = 3;
-                var delayMs2 = 2000;
-                HttpResponseMessage? response2 = null;
-                string? content = null;
-                for (int attempt = 1; attempt <= maxAttempts2; attempt++)
-                {
-                    using var httpClient2 = new HttpClient
-                    {
-                        Timeout = TimeSpan.FromMinutes(5)
-                    };
-                    httpClient2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", App.Supabase.Auth.CurrentSession!.AccessToken);
-                    Services.Logger.Info($"UploadWithMapping attempt {attempt}/{maxAttempts2}...");
-                    try
-                    {
-                        response2 = await httpClient2.PostAsJsonAsync(edgeFunctionUrl, body);
-                        if ((int)response2.StatusCode >= 500)
-                        {
-                            var bodyText = await response2.Content.ReadAsStringAsync();
-                            Services.Logger.Warn($"UploadWithMapping server error {response2.StatusCode}: {Truncate(bodyText, 400)}");
-                            if (attempt == maxAttempts2)
-                                throw new Exception($"Ошибка сервера: {response2.StatusCode}");
-                        }
-                        else if (!response2.IsSuccessStatusCode)
-                        {
-                            var errorBody = await response2.Content.ReadAsStringAsync();
-                            Services.Logger.Error($"UploadWithMapping failed: {response2.StatusCode} {Truncate(errorBody, 600)}");
-                            throw new Exception($"Ошибка сервера: {response2.StatusCode}. {errorBody}");
-                        }
-                        else
-                        {
-                            content = await response2.Content.ReadAsStringAsync();
-                            Services.Logger.Info("UploadWithMapping OK");
-                            break;
-                        }
-                    }
-                    catch (TaskCanceledException tex)
-                    {
-                        Services.Logger.Warn($"UploadWithMapping timeout on attempt {attempt}: {tex.Message}");
-                        if (attempt == maxAttempts2)
-                            throw;
-                    }
-                    catch (HttpRequestException hrex)
-                    {
-                        Services.Logger.Warn($"UploadWithMapping network error on attempt {attempt}: {hrex.Message}");
-                        if (attempt == maxAttempts2)
-                            throw;
-                    }
-
-                    await Task.Delay(delayMs2);
-                    delayMs2 = Math.Min(delayMs2 * 2, 10000);
-                }
-
-                if (content == null)
-                    throw new Exception("Не удалось получить ответ от сервера");
-                Debug.WriteLine($"Ответ от Edge Function: {content}");
-                Services.Logger.Info($"UploadWithMapping OK: {content}");
-                string? id = null;
-                try
-                {
-                    using var doc = JsonDocument.Parse(content);
-                    var root = doc.RootElement;
-                    id = TryGetString(root, "transcriptionId") ?? TryGetString(root, "transcription_id") ?? TryGetString(root, "id") ?? TryGetString(root, "recording_id");
-                }
-                catch
-                {
-                }
-
-                System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow("Анализ успешно завершен!").Show());
-                try
-                {
-                    AnalysisCompleted?.Invoke();
-                }
-                catch
-                {
-                }
-
-                return id;
-            }
-            catch (Exception ex)
-            {
-                Services.Logger.Error($"UploadWithMapping exception: {ex}");
-                Debug.WriteLine($"!!! ОШИБКА ОТПРАВКИ ТЕКСТА/СЛОВАРЯ: {ex}");
-                System.Windows.Application.Current.Dispatcher.Invoke(() => new NotificationWindow($"Ошибка отправки: {ex.Message}").Show());
-                try
-                {
-                    AnalysisFailed?.Invoke();
-                }
-                catch
-                {
-                }
-            }
-
-            return null;
         }
 
         private static string? TryGetString(JsonElement root, string name)

@@ -137,23 +137,6 @@ namespace AudioRecorderTrayApp.Core
 
             Logger.Info($"[Enhancer] Using python: {python} (launcher={useLauncher})");
             Logger.Info($"[Enhancer] Using script: {scriptPath}");
-            try
-            {
-                if (AppSettings.Current.VerboseTranscriberLogging)
-                {
-                    Logger.Info("[Enhancer] INPUT FULL (before enhancement) >>>\n" + (text ?? string.Empty) + "\n<<< [END ENHANCER INPUT]");
-                }
-                else
-                {
-                    var prev = text?.Length > 300 ? (text.Substring(0, 300) + "…") : (text ?? string.Empty);
-                    prev = prev.Replace("\r", " ").Replace("\n", " ");
-                    Logger.Info($"[Enhancer] INPUT preview len={text?.Length ?? 0}: \"{prev}\"");
-                }
-            }
-            catch
-            {
-            }
-
             string? tempInputFile = null;
             try
             {
@@ -196,13 +179,6 @@ namespace AudioRecorderTrayApp.Core
                 var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
                 proc.Exited += (s, e) => tcs.TrySetResult(proc.ExitCode);
                 var sw = Stopwatch.StartNew();
-                if (AppSettings.Current.VerboseTranscriberLogging)
-                {
-                    var prev = (text?.Length ?? 0) > 200 ? text!.Substring(0, 200) + "…" : (text ?? string.Empty);
-                    prev = prev.Replace("\r", " ").Replace("\n", " ");
-                    Logger.Info($"[Enhancer] input_len={text?.Length ?? 0}, preview=\"{prev}\"");
-                }
-
                 if (!proc.Start())
                 {
                     Logger.Error("[Enhancer] Failed to start python process.");
@@ -276,23 +252,6 @@ namespace AudioRecorderTrayApp.Core
                 if (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
                 {
                     var cleaned = stdout.Replace("\uFFFD", string.Empty).Trim();
-                    try
-                    {
-                        if (AppSettings.Current.VerboseTranscriberLogging)
-                        {
-                            Logger.Info("[Enhancer] OUTPUT FULL (after enhancement) >>>\n" + cleaned + "\n<<< [END ENHANCER OUTPUT]");
-                        }
-                        else
-                        {
-                            var outPrev = cleaned.Length > 300 ? cleaned.Substring(0, 300) + "…" : cleaned;
-                            outPrev = outPrev.Replace("\r", " ").Replace("\n", " ");
-                            Logger.Info($"[Enhancer] output_len={cleaned.Length}, preview=\"{outPrev}\"");
-                        }
-                    }
-                    catch
-                    {
-                    }
-
                     return cleaned;
                 }
 
